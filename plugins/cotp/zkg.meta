@@ -1,0 +1,23 @@
+[package]
+script_dir = scripts
+test_command = cd testing && btest -c btest.cfg
+summary = Analyzer for "Connection oriented Transport Protocol" (COTP)
+description = The Analyzer implements COTP according to ISO 8073 / X.224
+    and forwards the payload to the SESS Analyzer.
+depends = 
+	zeek >=4.0.0
+build_command = mkdir -p build && cd build && SPICYZ=$(command -v spicyz || echo %(package_base)s/spicy-plugin/build/bin/spicyz) cmake .. && cmake --build .
+
+[template]
+source = https://github.com/zeek/package-template
+version = v3.1.7
+zkg_version = 3.0.1-33
+features = spicy-protocol-analyzer
+
+[template_vars]
+name = cotp
+analyzer = COTP
+protocol = UDP
+unit_orig = Tpdus
+unit_resp = Tpdus
+

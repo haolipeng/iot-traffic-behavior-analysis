@@ -1,0 +1,5 @@
+import tpkt;
+
+protocol analyzer TPKT over TCP: parse with tpkt::Pdus;
+
+on tpkt::Pdu -> event tpkt::pdu($conn, $is_orig, self.version, self.payload);

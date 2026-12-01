@@ -1,0 +1,5 @@
+sample	exit_code	goose_log	data_rows	parse_status_values	parse_error_values	src_mac_seen_values	goose_publisher_seen_values
+GOOSE	0	yes	8	ok	none	-	-
+GOOSE_DEMO	0	yes	1	ok	none	-	-
+GOOSE_array_structure	0	yes	1	ok	none	-	-
+GOOSE_array_truncated	0	yes	1	ok	none	-	-

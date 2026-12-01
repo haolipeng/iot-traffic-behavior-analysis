@@ -1,0 +1,3 @@
+zeek/build
+plugins/*/build
+.git

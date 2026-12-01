@@ -1,0 +1,16 @@
+*.o
+*.zip
+*.gch
+*.test
+*.data
+*.old
+*.a
+*.so
+*.cap
+*.ntar
+*.log
+
+*.tmp
+/.vs
+/out
+/build

@@ -1,0 +1,10 @@
+#separator \x09
+#set_separator	,
+#empty_field	(empty)
+#unset_field	-
+#path	goose
+#open	2026-07-30-08-16-04
+#fields	ts	src_mac	dst_mac	eth_type	appid	length	gocb_ref	time_allowed_to_live	dataset	go_id	timestamp	timestamp_quality	st_num	sq_num	simulation	conf_rev	nds_com	num_dat_set_entries	all_data_hash	all_data_raw_hex	parse_status	parse_error	src_mac_seen	goose_publisher_seen
+#types	time	string	string	string	string	int	string	int	string	string	time	string	int	int	bool	int	bool	int	string	string	string	string	bool	bool
+1306371354.866952	00:17:a4:dd:98:1e	01:0c:cd:01:00:01	0x88b8	0x2000	108	111	10000	222	333	1306371354.859000	0x0	1	1	F	1	F	10	d3cd2578006ff4a23e160654d1b0a8cb4ef59bcb7e0c37491f8c22ad9ba26da1	(empty)	ok	none	-	-
+#close	2026-07-30-08-16-04

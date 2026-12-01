@@ -1,0 +1,3 @@
+Initializing IEC 61850 GOOSE analyzer
+Registered IEC 61850 goose analyzer for VLAN
+Registered IEC 61850 goose analyzer for ETHERNET

@@ -1,0 +1,7 @@
+# @TEST-EXEC: test -f "$PACKAGE/../docs/05-field-compatibility-migration.md"
+# @TEST-EXEC: rg -q 'V1.*保留.*`id`.*`success`.*`diag`' "$PACKAGE/../docs/05-field-compatibility-migration.md"
+# @TEST-EXEC: rg -q '`id`.*`src_ip`.*`dst_ip`.*`src_port`.*`dst_port`' "$PACKAGE/../docs/05-field-compatibility-migration.md"
+# @TEST-EXEC: rg -q '`success`.*`result`' "$PACKAGE/../docs/05-field-compatibility-migration.md"
+# @TEST-EXEC: rg -q '`diag`.*`error_code`' "$PACKAGE/../docs/05-field-compatibility-migration.md"
+# @TEST-EXEC: echo 'field compatibility migration doc contract passed' > output
+# @TEST-EXEC: btest-diff output

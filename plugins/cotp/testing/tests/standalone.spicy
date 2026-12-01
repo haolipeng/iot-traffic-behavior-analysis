@@ -1,0 +1,15 @@
+@TEST-DOC: Test parsing behavior of COTP.
+
+@TEST-EXEC: spicyc "${DIST}/analyzer/cotp.spicy" -j -d -o cotp.hlto
+
+@TEST-EXEC: cat "${TEST_BASE}/Files/connect-request.bin" | spicy-dump cotp.hlto >connect-request 2>&1
+@TEST-EXEC: btest-diff connect-request
+
+@TEST-EXEC: cat "${TEST_BASE}/Files/connect-confirm.bin" | spicy-dump cotp.hlto >connect-confirm 2>&1
+@TEST-EXEC: btest-diff connect-confirm
+
+@TEST-EXEC: printf "\002\360\000TEST" | spicy-dump cotp.hlto >data 2>&1
+@TEST-EXEC: btest-diff data
+
+@TEST-EXEC: printf "\002\360\200TEST" | spicy-dump cotp.hlto >data-eot 2>&1
+@TEST-EXEC: btest-diff data-eot

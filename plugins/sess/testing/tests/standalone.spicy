@@ -1,0 +1,27 @@
+@TEST-DOC: Test parsing behavior of SESS.
+
+@TEST-EXEC: spicyc ${DIST}/analyzer/sess.spicy -j -d -o sess.hlto
+
+@TEST-EXEC: cat "${TRACES}/connect.bin" | spicy-dump sess.hlto >connect 2>&1
+@TEST-EXEC: btest-diff connect
+
+@TEST-EXEC: cat "${TRACES}/accept.bin" | spicy-dump sess.hlto >accept 2>&1
+@TEST-EXEC: btest-diff accept
+
+@TEST-EXEC: cat "${TRACES}/finish.bin" | spicy-dump sess.hlto >finish 2>&1
+@TEST-EXEC: btest-diff finish
+
+@TEST-EXEC: cat "${TRACES}/disconnect.bin" | spicy-dump sess.hlto >disconnect 2>&1
+@TEST-EXEC: btest-diff disconnect
+
+@TEST-EXEC: printf "\001\000" | spicy-dump sess.hlto >give-token 2>&1
+@TEST-EXEC: btest-diff give-token
+
+@TEST-EXEC: printf "\001\000\001\000" | spicy-dump sess.hlto >empty-data 2>&1
+@TEST-EXEC: btest-diff empty-data
+
+@TEST-EXEC: printf "\001\000\001\000TEST" | spicy-dump sess.hlto >data 2>&1
+@TEST-EXEC: btest-diff data
+
+@TEST-EXEC: printf '0e89050613010006010214020002c1003178a003800100a271830400000001a512300780010081025201300780010081025101880206006151304f020101a04a614880020780a107060528ca220203a203020100a305a103020100a40606042bce0f02a503020117be20281e020103a019a917800100810100820100830100a409800100810100820100' | xxd -r -p | spicy-dump sess.hlto | grep -E 'has_trailing_user_data: True|si: 14|trailingUserInformation:' >malformed-accept 2>&1
+@TEST-EXEC: btest-diff malformed-accept

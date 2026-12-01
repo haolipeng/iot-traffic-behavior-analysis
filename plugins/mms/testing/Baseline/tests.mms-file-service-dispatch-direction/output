@@ -1,0 +1,2 @@
+file_rename_request=resp_to_orig,9101,[cfg, old.bin]->[cfg, new.bin]
+file_rename_response=orig_to_resp,9101,T
