@@ -4,7 +4,7 @@
 # The base image and compiler packages are installed here.
 # Zeek source is the zeek/ tree in this repository; it is not downloaded.
 
-FROM debian:bookworm-slim AS builder
+FROM debian:trixie-slim AS builder
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -61,23 +61,43 @@ RUN cmake -S /src/plugins/goose -B /src/plugins/goose/build \
     && cmake --build /src/plugins/goose/build -j"$(nproc)" \
     && cmake --install /src/plugins/goose/build
 
-FROM debian:bookworm-slim
+# Package scripts write goose.log, mms.log, and the lower-layer logs.
+# The analyzer libraries above do not install these scripts.
+RUN site=/usr/local/share/zeek/site/packages \
+    && mkdir -p "$site" \
+    && for plugin in tpkt cotp sess pres acse mms goose; do \
+         cp -a "/src/plugins/${plugin}/scripts" "${site}/${plugin}"; \
+       done \
+    && printf '%s\n' \
+         '@load ./tpkt' \
+         '@load ./cotp' \
+         '@load ./sess' \
+         '@load ./pres' \
+         '@load ./acse' \
+         '@load ./mms' \
+         '@load ./goose' \
+         > "${site}/__load__.zeek" \
+    && sed -i 's/^# @load packages$/@load packages/' /usr/local/share/zeek/site/local.zeek
+
+FROM debian:trixie-slim
 
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates \
-        libpcap0.8 \
-        libssl3 \
+        libpcap0.8t64 \
+        libssl3t64 \
         libzmq5 \
         python3 \
         zlib1g \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder /usr/local /usr/local
+COPY entrypoint.sh /usr/local/bin/entrypoint.sh
+RUN chmod 755 /usr/local/bin/entrypoint.sh
 
 ENV PATH="/usr/local/bin:${PATH}"
 
 WORKDIR /pcap
 
-ENTRYPOINT ["zeek"]
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
