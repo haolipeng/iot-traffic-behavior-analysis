@@ -7,32 +7,58 @@ const ReasonCode = 50;
 const UserDataCode = 193;
 const ExtendedUserDataCode = 194;
 
+# X.225 第 6.3.7 节：同一个 TSDU 里，SI=1 后面如果还有一个 SI=1，
+# 前一个是 Give Tokens，后一个是 Data Transfer。单独出现的 SI=1 也是
+# Data Transfer。Data Transfer 的用户数据不计入长度字段，一直延续到 TSDU 末尾。
+# 表示层用户数据常以 0x61 开头，它不是 SI=1，所以单独的 Data Transfer
+# 不会被当成 Give Tokens。
+
+type DtTail = unit {
+    var parsed_following: bool = False;
+    var user: bytes;
+
+    # 紧跟着的下一个 SI=1，是 Give Tokens 后面的 Data Transfer。
+    next_si: uint8 &requires=($$ == DataTransferCode) &try {
+        self.parsed_following = True;
+    }
+    next_li: LI if(self.parsed_following);
+    next_params: bytes &size=self.next_li.value if(self.parsed_following);
+    user_data: bytes &eod {
+        self.user = $$;
+    }
+};
+
 public type Spdus = unit {
-    first_pdu : Spdu(True);
-    last_pdus : Spdu(False)[];
+    first_pdu : Spdu;
+    last_pdus : Spdu[];
 };
 
 # Section 8.2:
 # The Spdu type models a single SPDU and extracts the payload when applicable.
-type Spdu = unit(first_in_tsdu: bool) {
-    var is_data_transfer: bool;
+type Spdu = unit {
+    var is_data_transfer: bool = False;
     var has_trailing_user_data: bool = False;
     var payload: bytes;
+    var got_tail: bool = False;
 
-    # Read the SPDU type indicator.
-    si: uint8 {
-        # Data Transfer SPDU must not be the first in a TSDU (see section 6.3.7).
-        self.is_data_transfer = $$==DataTransferCode && !first_in_tsdu;
-    }
+    si: uint8;
     li: LI;
     body_raw: bytes &size=self.li.value &eod;
-    body: SpduBody(self.is_data_transfer) &parse-from=self.body_raw {
+    body: SpduBody(False) &parse-from=self.body_raw if(self.si != DataTransferCode) {
         self.payload = $$.payload;
         self.has_trailing_user_data = $$.has_trailing_user_data;
     }
-    userInformation: bytes &eod
-        if(self.is_data_transfer)
-        {self.payload=$$;}
+    # SI=1 取走 TSDU 的剩余部分。后面如果还有一个 SI=1，那一个才是 Data Transfer，
+    # 它的用户数据交给表示层。否则当前这个 SPDU 自己就是 Data Transfer。
+    tail: DtTail &try if(self.si == DataTransferCode) {
+        self.payload = $$.user;
+        self.is_data_transfer = True;
+        self.got_tail = True;
+    }
+    userInformation: bytes &eod if(self.si == DataTransferCode && !self.got_tail) {
+        self.payload = $$;
+        self.is_data_transfer = True;
+    }
 };
 
 type SpduBody = unit(is_data_transfer: bool) {

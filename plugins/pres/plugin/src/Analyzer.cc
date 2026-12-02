@@ -13,6 +13,12 @@
 
 namespace zeek::plugin::pres {
 
+// MMSpdu 的构造型上下文标签 [0] 到 [13]，对应 asn_MAP_MMSpdu_tag2el_1。
+// 没抓到表示层建连时，把这个上下文编号绑定为 MMS。
+constexpr unsigned int MMS_CONSTRUCTED_TAG_MIN = 0xa0;
+constexpr unsigned int MMS_CONSTRUCTED_TAG_MAX = 0xad;
+constexpr const char* MMS_ABSTRACT_SYNTAX = "1.0.9506.2.1";
+
 using namespace zeek;
 using namespace zeek::BifEvent::pres;
 
@@ -93,6 +99,7 @@ void PRES_Analyzer::DeliverPacket(int len, const u_char* data, bool orig,
                 user_data = cast_intrusive<RecordVal>(pdu);
             break;
     }
+
     if(!pdu)
         return;
 
@@ -198,18 +205,6 @@ void PRES_Analyzer::forward(IntrusivePtr<RecordVal> user_data, bool orig) {
 
         auto cid = pdv->GetField("presentation_context_identifier");
         auto oid = (cid && contexts) ? contexts->Find(cid) : nullptr;
-        if(!oid)
-            continue;
-
-        // Canonicalize analyzer name based on OID.
-        std::string analyzer_key = util::canonify_name("ISO:" + oid->AsStringVal()->ToStdString());
-        auto *analyzer = FindChild(analyzer_key.c_str());
-        if(!analyzer) {
-            analyzer = analyzer_mgr->InstantiateAnalyzer(analyzer_key.c_str(), Conn());
-            if(!analyzer)
-                continue;
-            AddChildAnalyzer(analyzer);
-        }
 
         auto pdv_data_val = pdv->GetField("presentation_data_values");
         if (!pdv_data_val || pdv_data_val->GetType()->Tag() != zeek::TYPE_RECORD)
@@ -220,6 +215,27 @@ void PRES_Analyzer::forward(IntrusivePtr<RecordVal> user_data, bool orig) {
         if (!data_val || data_val->GetType()->Tag() != zeek::TYPE_STRING)
             continue;
         auto data = cast_intrusive<StringVal>(data_val);
+        const unsigned int tag = data->Len() ? static_cast<unsigned int>(data->Bytes()[0]) : 0;
+
+        std::string oid_text;
+        if ( oid )
+            oid_text = oid->AsStringVal()->ToStdString();
+        else if ( cid && tag >= MMS_CONSTRUCTED_TAG_MIN && tag <= MMS_CONSTRUCTED_TAG_MAX ) {
+            oid_text = MMS_ABSTRACT_SYNTAX;
+            contexts->Assign(cid, make_intrusive<StringVal>(oid_text));
+        }
+        else
+            continue;
+
+        // 按抽象语法名生成 Zeek 分析器名字，再交给对应的子分析器。
+        std::string analyzer_key = util::canonify_name("ISO:" + oid_text);
+        auto *analyzer = FindChild(analyzer_key.c_str());
+        if(!analyzer) {
+            analyzer = analyzer_mgr->InstantiateAnalyzer(analyzer_key.c_str(), Conn());
+            if(!analyzer)
+                continue;
+            AddChildAnalyzer(analyzer);
+        }
 
         analyzer->NextPacket(data->Len(), data->Bytes(), orig);
     }

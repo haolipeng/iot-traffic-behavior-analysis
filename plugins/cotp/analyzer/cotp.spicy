@@ -41,7 +41,8 @@ type Context = struct {
     no_explicit_flow_control: bool;      # Explicit flow control flag
     calling_tsap: bytes;                 # Value of the calling TSAP parameter
     called_tsap: bytes;                  # Value of the called TSAP parameter
-    segments: bytes;                     # Used to temporarily hold segmented user data until EOT
+    segments_orig: bytes;                # 发起方尚未收完的用户数据，直到 EOT。
+    segments_resp: bytes;                # 应答方尚未收完的用户数据，直到 EOT。
     upper_layer: PayloadProtocol;        # Holds the payload protocol type
 };
 
@@ -138,15 +139,4 @@ type Tpdu = unit(context: Context&) {
         }
     }
 
-    # Handle user data segmentation and reassembly.
-    on user_data {
-        # payload extraction is only supproted for class 0
-        if(context.class == 0) {
-            context.segments += self.user_data;
-            if(self.eot) {
-                self.payload = context.segments;
-                context.segments = b"";
-            }
-        }
-    }
 };

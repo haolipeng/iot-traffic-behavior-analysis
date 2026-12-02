@@ -48,15 +48,35 @@ function is_valid_spdu_type(payload: bytes): bool  {
 }
 
 on cotp::Tpdu::user_data {
-
-    if(|self.payload|==0) {
-        return;
+    # 0 类传输的两个方向会交错。每个方向单独缓存，
+    # 避免一侧已经收完的 TPDU 把另一侧还没拼完的数据清掉。
+    local chunk: bytes;
+    if (self._type == cotp::TpduType::Data && self.ctx.class == 0) {
+        if (zeek::is_orig()) {
+            self.ctx.segments_orig += self.user_data;
+            if (!self.eot)
+                return;
+            chunk = self.ctx.segments_orig;
+            self.ctx.segments_orig = b"";
+        }
+        else {
+            self.ctx.segments_resp += self.user_data;
+            if (!self.eot)
+                return;
+            chunk = self.ctx.segments_resp;
+            self.ctx.segments_resp = b"";
+        }
     }
+    else
+        chunk = self.user_data;
+
+    if (|chunk| == 0)
+        return;
 
     # Check if payload matches the ISO 8327 OSI Session Protocol
     # and not S7Comm or other (industrial) protocols.
     if(self.ctx.upper_layer == cotp::PayloadProtocol::Undef) {
-        if(is_valid_spdu_type(self.payload)) {
+        if(is_valid_spdu_type(chunk)) {
             if(is_sess_available())
                 zeek::protocol_begin("SESS");
             self.ctx.upper_layer = cotp::PayloadProtocol::Session;
@@ -67,5 +87,5 @@ on cotp::Tpdu::user_data {
     }
 
     if(self.ctx.upper_layer == cotp::PayloadProtocol::Session && is_sess_available())
-        zeek::protocol_data_in(zeek::is_orig(), self.payload, spicy::Protocol::UDP);
+        zeek::protocol_data_in(zeek::is_orig(), chunk, spicy::Protocol::UDP);
 }
