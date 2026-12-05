@@ -113,6 +113,55 @@ function data_access_error_code(error: DataAccessError): string {
     return "unknown_error";
 }
 
+type ReadDataBudget: record {
+    remaining: count &default=4096;
+    truncated: count &default=0;
+};
+
+function read_data_node(data: Data, budget: ReadDataBudget, depth: count): string {
+    --budget$remaining;
+    if (data?$array || data?$structure) {
+        local children = data?$array ? data$array : data$structure;
+        local fields: vector of string;
+        local truncated_before = budget$truncated;
+        for (i in children) {
+            # Suricata enters the root Read Data element at BER depth 4.
+            if (depth > 12 || budget$remaining == 0) {
+                ++budget$truncated;
+                break;
+            }
+            fields[|fields|] = read_data_node(children[i], budget, depth + 1);
+        }
+        local kind = data?$array ? "array" : "structure";
+        local key = data?$array ? "values" : "fields";
+        return fmt("{\"type\":\"%s\",\"truncated\":%s,\"%s\":[%s]}", kind,
+                   budget$truncated > truncated_before ? "true" : "false", key,
+                   join_string_vec(fields, ","));
+    }
+    # Zeek exposes tag 15 as a dotted OID. Suricata retains it as an unknown
+    # Data tag. Preserve the decoded arcs for comparison.
+    if (data?$objId)
+        return fmt("{\"type\":\"unknown\",\"tag\":15,\"oid\":%s}", to_json(data$objId));
+    if (data?$booleanArray)
+        return fmt("{\"type\":\"boolean_array\",\"value\":\"0x%s\"}",
+                   string_to_ascii_hex(data$booleanArray));
+    return data_to_string(data);
+}
+
+function read_data_to_string(data: Data): string {
+    local budget: ReadDataBudget;
+    return read_data_node(data, budget, 0);
+}
+
+function create_variable_stream(id: Log::ID, stream: Log::Stream) {
+    if (log_pdu) {
+        # Allow a bounded Read Data tree to pass through the logger intact.
+        stream$max_field_string_bytes = 1048576;
+        stream$max_total_string_bytes = 2097152;
+    }
+    mms_create_detail_stream(id, stream);
+}
+
 event zeek_init() &priority=5
 {
     # Log::create_stream 注册一条日志流，三个参数含义如下：
@@ -120,9 +169,9 @@ event zeek_init() &priority=5
     #   $path     — 输出到哪个文件（如 mms_var_access.log）
     #   $ev       — 每次 Log::write 写日志时，Zeek 先触发哪个 event事件，再落盘
     # 单变量 → mms_var_access.log
-    mms_create_detail_stream(mms::LOG_VAR_ACCESS, [$columns = VariableAccess, $ev = log_mms_var_access, $path="mms_var_access"]);
+    create_variable_stream(mms::LOG_VAR_ACCESS, [$columns = VariableAccess, $ev = log_mms_var_access, $path="mms_var_access"]);
     # 变量列表 → mms_varlist_access.log
-    mms_create_detail_stream(mms::LOG_VARLIST_ACCESS, [$columns = VariableListAccess, $ev = log_mms_varlist_access, $path="mms_varlist_access"]);
+    create_variable_stream(mms::LOG_VARLIST_ACCESS, [$columns = VariableListAccess, $ev = log_mms_varlist_access, $path="mms_varlist_access"]);
 }
 
 # =====================================================================
@@ -169,7 +218,7 @@ event VariableReadResponse(c: connection, direction: string, invokeID: int, name
         $result=common_fields$result,
         $error_code=common_fields$error_code,
         $is_high_risk_operation=mms_is_high_risk_operation("read"),
-        $value=data_to_string(data),
+        $value=log_pdu ? read_data_to_string(data) : data_to_string(data),
         $success=common_fields$success,
         $invoke_id=common_fields$invoke_id
     ];
@@ -416,7 +465,7 @@ event VariableListReadResponse(c: connection, direction: string, invokeID: int, 
         $error_code=common_fields$error_code,
         $is_high_risk_operation=mms_is_high_risk_operation("read"),
         $listindex=listindex,
-        $value=data_to_string(data),
+        $value=log_pdu ? read_data_to_string(data) : data_to_string(data),
         $success=common_fields$success,
         $invoke_id=common_fields$invoke_id
     ];

@@ -158,6 +158,75 @@ def object_path(variable):
     return f"{prefix}:{variable['item']}"
 
 
+def source_data(data):
+    kind = data["type"]
+    if kind in ("array", "structure"):
+        return dict(type=kind, value=[source_data(child) for child in data["children"]],
+                    truncated=data["truncated"])
+    if kind == "binary-time":
+        return dict(type=kind, value=(data["milliseconds"], data.get("days_since_epoch")))
+    if kind == "utc-time":
+        return dict(type=kind, value=(data["seconds"], data["fraction"], data["quality"]))
+    if kind == "unknown":
+        return dict(type=kind, tag=data["tag"], value=data["value_hex"])
+    return dict(type=kind, value=data["value"] if "value" in data else data["value_hex"])
+
+
+def oid_octets(oid):
+    arcs = [int(arc) for arc in oid.split(".")]
+    if len(arcs) < 2 or not 0 <= arcs[0] <= 2 or any(arc < 0 for arc in arcs):
+        raise ValueError(f"invalid MMS OID {oid!r}")
+    if arcs[0] < 2 and arcs[1] > 39:
+        raise ValueError(f"invalid MMS OID {oid!r}")
+
+    encoded = bytearray()
+    for arc in [arcs[0] * 40 + arcs[1], *arcs[2:]]:
+        subidentifier = [arc & 0x7f]
+        arc >>= 7
+        while arc:
+            subidentifier.append((arc & 0x7f) | 0x80)
+            arc >>= 7
+        encoded.extend(reversed(subidentifier))
+    return encoded.hex()
+
+
+def zeek_data(data):
+    kind = data["type"].replace("_", "-")
+    if kind in ("array", "structure"):
+        key = "values" if kind == "array" else "fields"
+        return dict(type=kind, value=[zeek_data(child) for child in data[key]],
+                    truncated=data.get("truncated", False))
+    if kind == "unknown":
+        return dict(type=kind, tag=data["tag"], value=oid_octets(data["oid"]))
+
+    value = data["value"]
+    if kind in ("floating-point", "binary-time", "utc-time", "bit-string", "boolean-array", "octet-string"):
+        if not value.startswith("0x"):
+            raise ValueError(f"invalid MMS byte string {value!r}")
+        raw = bytes.fromhex(value[2:])
+        if kind == "floating-point":
+            formats = {(8, 5): ">f", (11, 9): ">d"}
+            if not raw or (raw[0], len(raw)) not in formats:
+                raise ValueError(f"invalid MMS float {value!r}")
+            value = struct.unpack(formats[raw[0], len(raw)], raw[1:])[0]
+        elif kind == "binary-time":
+            milliseconds = int.from_bytes(raw[:4], "big")
+            if len(raw) not in (4, 6) or milliseconds >= 86_400_000:
+                raise ValueError(f"invalid MMS BinaryTime {value!r}")
+            value = (milliseconds, int.from_bytes(raw[4:], "big") if len(raw) == 6 else None)
+        elif kind == "utc-time":
+            if len(raw) != 8:
+                raise ValueError(f"invalid MMS UtcTime {value!r}")
+            value = (int.from_bytes(raw[:4], "big"), int.from_bytes(raw[4:7], "big"), raw[7])
+        else:
+            value = raw.hex()
+    elif kind in ("integer", "unsigned"):
+        value = int(value)
+    elif kind == "boolean":
+        value = {"T": True, "F": False}[value]
+    return dict(type=kind, value=value)
+
+
 def expected_members(pdu, variables):
     expected = [{"object": object_path(var), "object_kind": "variable"} for var in variables or []]
     if pdu["pdu_type"] == "confirmed_request":
@@ -171,10 +240,7 @@ def expected_members(pdu, variables):
         if not result["success"]:
             member.update(type="access-error", value=result["error"]["name"].replace("_", "-"))
             continue
-        data = result["data"]
-        if data["type"] not in ("floating-point", "integer", "unsigned", "boolean", "visible-string", "mms-string"):
-            raise ValueError(f"unsupported AccessResult type {data['type']}")
-        member.update(type=data["type"], value=data["value"])
+        member.update(source_data(result["data"]))
     return expected
 
 
@@ -188,20 +254,8 @@ def actual_member(row, expected):
         return dict(actual, type="access-error", value=row["error_code"].replace("_", "-"))
     data = json.loads(row["value"])
     kind = data["type"].replace("_", "-")
-    value = data["value"]
     # Preserve the declared type and literal for diagnostics when they differ.
-    if kind == expected["type"]:
-        if kind == "floating-point":
-            raw = bytes.fromhex(value[2:]) if value.startswith("0x") else b""
-            formats = {(8, 5): ">f", (11, 9): ">d"}
-            if not raw or (raw[0], len(raw)) not in formats:
-                raise ValueError(f"invalid MMS float {value!r}")
-            value = struct.unpack(formats[raw[0], len(raw)], raw[1:])[0]
-        elif kind in ("integer", "unsigned"):
-            value = int(value)
-        elif kind == "boolean":
-            value = {"T": True, "F": False}[value]
-    return dict(actual, type=kind, value=value)
+    return dict(actual, **zeek_data(data)) if kind == expected["type"] else dict(actual, type=kind, value=data)
 
 
 def pair(eve, zeek, rows):
