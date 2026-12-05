@@ -330,7 +330,7 @@ event mms::mms_pdu(c: connection, is_orig: bool, pdu: MMSpdu) {
             pdu $ conclude_ErrorPDU
         );
     # Unconfirmed PDU 中的 informationReport（无 invokeID；其他 unconfirmed 服务未实现）。
-    } else if(pdu ?$ unconfirmed_PDU) {
+    } else if(pdu ?$ unconfirmed_PDU && pdu$unconfirmed_PDU$unconfirmedService?$informationReport) {
         event informationReport_evt(
             c,
             direction,
