@@ -89,6 +89,8 @@ event observe_call(c: connection, direction: string, pdu: MMSpdu, pdu_seq: count
                 if (response?$getVariableAccessAttributes)
                     metadata$var_attributes_decoded = response$getVariableAccessAttributes;
             }
+            if (log_pdu && response?$getNamedVariableListAttributes)
+                metadata$varlist_response = response$getNamedVariableListAttributes;
             if (response?$read) {
                 local count_seen = |response$read$listOfAccessResult|;
                 metadata$truncated = count_seen > read_result_limit;

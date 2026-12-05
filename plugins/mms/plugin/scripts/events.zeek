@@ -90,6 +90,7 @@ export {
         var_attributes_response: VariableAttributesProjection &optional;
         var_attributes_request: GetVariableAccessAttributes_Request &optional;
         var_attributes_decoded: GetVariableAccessAttributes_Response &optional;
+        varlist_response: GetNamedVariableListAttributes_Response &optional;
     };
 
     ## Identify the service selected by a decoded MMS PDU.
