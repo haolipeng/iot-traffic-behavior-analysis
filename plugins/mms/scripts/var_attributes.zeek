@@ -28,6 +28,7 @@ export {
         attributes: string   &log &optional;
         success:    bool     &log;
         diag:       string   &log &optional;
+        pdu_seq: count &log &optional;
     };
 
     # 声明日志 event，供 zeek_init 里 Log::create_stream 的 $ev 绑定（不是 MMS 协议事件）：
@@ -45,14 +46,14 @@ event zeek_init() &priority=5
     #   $columns — 这条日志有哪些列（用上面的 VAA 定义）
     #   $path     — 输出到哪个文件（mms_var_attributes.log）
     #   $ev       — 每次 Log::write 写日志时，Zeek 先触发哪个 event，再落盘
-    Log::create_stream(mms::LOG_VAA, [$columns = VAA, $ev = log_mms_var_attributes, $path="mms_var_attributes"]);
+    mms_create_detail_stream(mms::LOG_VAA, [$columns = VAA, $ev = log_mms_var_attributes, $path="mms_var_attributes"]);
 }
 
 # =====================================================================
 # 监听 events.zeek 的配对级事件 VariableAccessAttributes
 # （GetVariableAccessAttributes 请求与响应按 invokeID 配对后）→ mms_var_attributes.log
 # =====================================================================
-event VariableAccessAttributes(c: connection, direction: string, invokeID: int, request: GetVariableAccessAttributes_Request, response: GetVariableAccessAttributes_Response) {
+event VariableAccessAttributes(c: connection, direction: string, invokeID: int, request: GetVariableAccessAttributes_Request, response: GetVariableAccessAttributes_Response, pdu_seq: count) {
 
     if(!log_var_attributes) return;
 
@@ -60,7 +61,7 @@ event VariableAccessAttributes(c: connection, direction: string, invokeID: int, 
     local common_fields = mms_log_common_fields(c, direction, invokeID, mms_result_fields());
 
     # 组装日志记录（成功）：变量名来自请求，类型说明来自响应
-    local rec=record(
+    local rec: VAA = [
         $ts=common_fields$ts,
         $uid=common_fields$uid,
         $id=common_fields$id,
@@ -79,13 +80,16 @@ event VariableAccessAttributes(c: connection, direction: string, invokeID: int, 
         $variable=objectName_to_string(request$name),
         $attributes=typeSpecification_to_string(response$typeSpecification, objectName_to_string(request$name)),
         $success=common_fields$success
-    );
+    ];
+
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
 
     Log::write(LOG_VAA, rec);
 }
 
 # GetVariableAccessAttributes 失败（confirmed 错误与缓存请求配对后触发）
-event VariableAccessAttributesError(c: connection, direction: string, invokeID: int, request: GetVariableAccessAttributes_Request, response: Confirmed_ErrorPDU) {
+event VariableAccessAttributesError(c: connection, direction: string, invokeID: int, request: GetVariableAccessAttributes_Request, response: Confirmed_ErrorPDU, pdu_seq: count) {
 
     if(!log_var_attributes) return;
 
@@ -99,7 +103,7 @@ event VariableAccessAttributesError(c: connection, direction: string, invokeID: 
     );
 
     # 组装日志记录（失败），diag 为服务错误码
-    local rec=record(
+    local rec: VAA = [
         $ts=common_fields$ts,
         $uid=common_fields$uid,
         $id=common_fields$id,
@@ -118,7 +122,10 @@ event VariableAccessAttributesError(c: connection, direction: string, invokeID: 
         $variable=objectName_to_string(request$name),
         $success=common_fields$success,
         $diag=common_fields$diag
-    );
+    ];
+
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
 
     Log::write(LOG_VAA, rec);
 }

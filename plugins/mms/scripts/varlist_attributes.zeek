@@ -28,6 +28,7 @@ export {
         attributes: string   &log &optional;
         success:    bool     &log;
         diag:       string   &log &optional;
+        pdu_seq: count &log &optional;
     };
 
     # 声明日志 event，供 zeek_init 里 Log::create_stream 的 $ev 绑定（不是 MMS 协议事件）：
@@ -45,7 +46,7 @@ event zeek_init() &priority=5
     #   $columns — 这条日志有哪些列（用上面的 VarListAttributes 定义）
     #   $path     — 输出到哪个文件（mms_varlist_attributes.log）
     #   $ev       — 每次 Log::write 写日志时，Zeek 先触发哪个 event，再落盘
-    Log::create_stream(mms::LOG_VARLIST_ATTR,
+    mms_create_detail_stream(mms::LOG_VARLIST_ATTR,
         [$columns = VarListAttributes,
         $ev = log_mms_log_varlist_attributes,
         $path="mms_varlist_attributes"]);
@@ -54,7 +55,7 @@ event zeek_init() &priority=5
 # =====================================================================
 # 监听配对级事件：变量列表名来自请求，成员变量列表来自响应。
 # =====================================================================
-event NamedVariableListAttributes(c: connection, direction: string, invokeID: int, request: GetNamedVariableListAttributes_Request, response: GetNamedVariableListAttributes_Response) {
+event NamedVariableListAttributes(c: connection, direction: string, invokeID: int, request: GetNamedVariableListAttributes_Request, response: GetNamedVariableListAttributes_Response, pdu_seq: count) {
 
     if(!log_varlist_attributes) return;
 
@@ -75,7 +76,7 @@ event NamedVariableListAttributes(c: connection, direction: string, invokeID: in
     attributes += "]";
 
     # 组装日志记录（成功）
-    local rec=record(
+    local rec: VarListAttributes = [
         $ts=common_fields$ts,
         $uid=common_fields$uid,
         $id=common_fields$id,
@@ -94,13 +95,16 @@ event NamedVariableListAttributes(c: connection, direction: string, invokeID: in
         $list=list,
         $attributes=attributes,
         $success=common_fields$success
-    );
+    ];
+
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
 
     Log::write(LOG_VARLIST_ATTR, rec);
 }
 
 # GetNamedVariableListAttributes 失败（confirmed 错误与缓存请求配对后触发）
-event NamedVariableListAttributesError (c: connection, direction: string, invokeID: int, request: GetNamedVariableListAttributes_Request, response: Confirmed_ErrorPDU) {
+event NamedVariableListAttributesError(c: connection, direction: string, invokeID: int, request: GetNamedVariableListAttributes_Request, response: Confirmed_ErrorPDU, pdu_seq: count) {
 
     if(!log_varlist_attributes) return;
 
@@ -117,7 +121,7 @@ event NamedVariableListAttributesError (c: connection, direction: string, invoke
     local list = objectName_to_string(request);
 
     # 组装日志记录（失败），diag 为服务错误码
-    local rec=record(
+    local rec: VarListAttributes = [
         $ts=common_fields$ts,
         $uid=common_fields$uid,
         $id=common_fields$id,
@@ -136,7 +140,10 @@ event NamedVariableListAttributesError (c: connection, direction: string, invoke
         $list=list,
         $success=common_fields$success,
         $diag=common_fields$diag
-    );
+    ];
+
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
 
     Log::write(LOG_VARLIST_ATTR, rec);
 }

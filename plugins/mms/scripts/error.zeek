@@ -23,6 +23,7 @@ export {
         diag:         string  &log &optional;
         parse_status: string  &log;
         parse_error:  string  &log;
+        pdu_seq: count &log &optional;
     };
 
     global log_mms_error: event(rec: ErrorRecord);
@@ -94,11 +95,11 @@ function reject_reason_to_error_code(reason: string): string {
 
 event zeek_init() &priority=5
 {
-    Log::create_stream(mms::LOG_ERROR, [$columns = ErrorRecord, $ev = log_mms_error, $path="mms_error"]);
+    mms_create_detail_stream(mms::LOG_ERROR, [$columns = ErrorRecord, $ev = log_mms_error, $path="mms_error"]);
 }
 
 # ConfirmedError 没有匹配到请求缓存时，写入通用错误日志。
-event UnmatchedConfirmedError(c: connection, direction: string, invokeID: int, pdu: Confirmed_ErrorPDU) {
+event UnmatchedConfirmedError(c: connection, direction: string, invokeID: int, pdu: Confirmed_ErrorPDU, pdu_seq: count) {
     if(!log_error) return;
 
     local diag = errorClass_to_string(pdu$serviceError);
@@ -133,10 +134,13 @@ event UnmatchedConfirmedError(c: connection, direction: string, invokeID: int, p
         $diag=common_fields$diag
     ];
 
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
+
     Log::write(LOG_ERROR, rec);
 }
 
-event RejectPDU_evt(c: connection, direction: string, pdu: RejectPDU) {
+event RejectPDU_evt(c: connection, direction: string, pdu: RejectPDU, pdu_seq: count) {
     if(!log_error) return;
 
     local diag = remove_ns(reject_reason_to_string(pdu));
@@ -171,10 +175,13 @@ event RejectPDU_evt(c: connection, direction: string, pdu: RejectPDU) {
     if(pdu?$originalInvokeID)
         rec$invoke_id = pdu$originalInvokeID;
 
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
+
     Log::write(LOG_ERROR, rec);
 }
 
-event CancelErrorPDU_evt(c: connection, direction: string, pdu: Cancel_ErrorPDU) {
+event CancelErrorPDU_evt(c: connection, direction: string, pdu: Cancel_ErrorPDU, pdu_seq: count) {
     if(!log_error) return;
 
     local diag = errorClass_to_string(pdu$serviceError);
@@ -203,10 +210,13 @@ event CancelErrorPDU_evt(c: connection, direction: string, pdu: Cancel_ErrorPDU)
         $diag=common_fields$diag
     ];
 
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
+
     Log::write(LOG_ERROR, rec);
 }
 
-event ConcludeErrorPDU_evt(c: connection, direction: string, pdu: Conclude_ErrorPDU) {
+event ConcludeErrorPDU_evt(c: connection, direction: string, pdu: Conclude_ErrorPDU, pdu_seq: count) {
     if(!log_error) return;
 
     local diag = errorClass_to_string(pdu);
@@ -233,6 +243,9 @@ event ConcludeErrorPDU_evt(c: connection, direction: string, pdu: Conclude_Error
         $parse_error=common_fields$parse_error,
         $diag=common_fields$diag
     ];
+
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
 
     Log::write(LOG_ERROR, rec);
 }

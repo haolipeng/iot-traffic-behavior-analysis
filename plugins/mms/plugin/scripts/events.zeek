@@ -28,41 +28,62 @@ export {
                               metadata: ServiceMetadata);
 
     # =====================================================================
+    # The trailing sequence is zero for callers that raise a service event directly.
+    # Alternate prototypes retain the existing handler signatures.
     # 服务级事件：mms_pdu 按 PDU 类型分发后触发
     # （Initiate、Confirmed 读写/查询、上报、错误等）。
     # =====================================================================
     global initiateRequestPdu: event(c: connection, direction: string, pdu: Initiate_RequestPDU);
     global initiateResponsePdu: event(c: connection, direction: string, pdu: Initiate_ResponsePDU);
     global initiateErrorPdu: event(c: connection, direction: string, pdu: Initiate_ErrorPDU);
+    global readRequest: event(c: connection, direction: string, invokeID: int, pdu: Read_Request, pdu_seq: count &default=0);
     global readRequest: event(c: connection, direction: string, invokeID: int, pdu: Read_Request);
+    global writeRequest: event(c: connection, direction: string, invokeID: int, pdu: Write_Request, pdu_seq: count &default=0);
     global writeRequest: event(c: connection, direction: string, invokeID: int, pdu: Write_Request);
     global getNameListRequest: event(c: connection, direction: string, invokeID: int, pdu: GetNameList_Request);
     global getVariableAccessAttributesRequest: event(c: connection, direction: string, invokeID: int, pdu: GetVariableAccessAttributes_Request);
     global getNamedVariableListAttributesRequest: event(c: connection, direction: string, invokeID: int, pdu: GetNamedVariableListAttributes_Request);
     global fileOpenRequest: event(c: connection, direction: string, invokeID: int, pdu: FileOpen_Request);
+    global fileReadRequest: event(c: connection, direction: string, invokeID: int, pdu: FileRead_Request, pdu_seq: count &default=0);
     global fileReadRequest: event(c: connection, direction: string, invokeID: int, pdu: FileRead_Request);
     global fileCloseRequest: event(c: connection, direction: string, invokeID: int, pdu: FileClose_Request);
     global fileRenameRequest: event(c: connection, direction: string, invokeID: int, pdu: FileRename_Request);
+    global fileDeleteRequest: event(c: connection, direction: string, invokeID: int, pdu: FileDelete_Request, pdu_seq: count &default=0);
     global fileDeleteRequest: event(c: connection, direction: string, invokeID: int, pdu: FileDelete_Request);
+    global fileDirectoryRequest: event(c: connection, direction: string, invokeID: int, pdu: FileDirectory_Request, pdu_seq: count &default=0);
     global fileDirectoryRequest: event(c: connection, direction: string, invokeID: int, pdu: FileDirectory_Request);
+    global obtainFileRequest: event(c: connection, direction: string, invokeID: int, pdu: ObtainFile_Request, pdu_seq: count &default=0);
     global obtainFileRequest: event(c: connection, direction: string, invokeID: int, pdu: ObtainFile_Request);
+    global readResponse: event(c: connection, direction: string, invokeID: int, pdu: Read_Response, pdu_seq: count &default=0);
     global readResponse: event(c: connection, direction: string, invokeID: int, pdu: Read_Response);
+    global writeResponse: event(c: connection, direction: string, invokeID: int, pdu: Write_Response, pdu_seq: count &default=0);
     global writeResponse: event(c: connection, direction: string, invokeID: int, pdu: Write_Response);
+    global getNameListResponse: event(c: connection, direction: string, invokeID: int, pdu: GetNameList_Response, pdu_seq: count &default=0);
     global getNameListResponse: event(c: connection, direction: string, invokeID: int, pdu: GetNameList_Response);
+    global getVariableAccessAttributesResponse: event(c: connection, direction: string, invokeID: int, pdu: GetVariableAccessAttributes_Response, pdu_seq: count &default=0);
     global getVariableAccessAttributesResponse: event(c: connection, direction: string, invokeID: int, pdu: GetVariableAccessAttributes_Response);
+    global getNamedVariableListAttributesResponse: event(c: connection, direction: string, invokeID: int, pdu: GetNamedVariableListAttributes_Response, pdu_seq: count &default=0);
     global getNamedVariableListAttributesResponse: event(c: connection, direction: string, invokeID: int, pdu: GetNamedVariableListAttributes_Response);
     global obtainFileResponse: event(c: connection, direction: string, invokeID: int, pdu: ObtainFile_Response);
+    global fileOpenResponse: event(c: connection, direction: string, invokeID: int, pdu: FileOpen_Response, pdu_seq: count &default=0);
     global fileOpenResponse: event(c: connection, direction: string, invokeID: int, pdu: FileOpen_Response);
     global fileReadResponse: event(c: connection, direction: string, invokeID: int, pdu: FileRead_Response);
+    global fileCloseResponse: event(c: connection, direction: string, invokeID: int, pdu: FileClose_Response, pdu_seq: count &default=0);
     global fileCloseResponse: event(c: connection, direction: string, invokeID: int, pdu: FileClose_Response);
     global fileRenameResponse: event(c: connection, direction: string, invokeID: int, pdu: FileRename_Response);
     global fileDeleteResponse: event(c: connection, direction: string, invokeID: int, pdu: FileDelete_Response);
     global fileDirectoryResponse: event(c: connection, direction: string, invokeID: int, pdu: FileDirectory_Response);
+    global informationReport_evt: event(c: connection, direction: string, pdu: InformationReport, pdu_seq: count &default=0);
     global informationReport_evt: event(c: connection, direction: string, pdu: InformationReport);
+    global confirmedErrorPDU_evt: event(c: connection, direction: string, invokeID: int, pdu: Confirmed_ErrorPDU, pdu_seq: count &default=0);
     global confirmedErrorPDU_evt: event(c: connection, direction: string, invokeID: int, pdu: Confirmed_ErrorPDU);
+    global UnmatchedConfirmedError: event(c: connection, direction: string, invokeID: int, pdu: Confirmed_ErrorPDU, pdu_seq: count &default=0);
     global UnmatchedConfirmedError: event(c: connection, direction: string, invokeID: int, pdu: Confirmed_ErrorPDU);
+    global RejectPDU_evt: event(c: connection, direction: string, pdu: RejectPDU, pdu_seq: count &default=0);
     global RejectPDU_evt: event(c: connection, direction: string, pdu: RejectPDU);
+    global CancelErrorPDU_evt: event(c: connection, direction: string, pdu: Cancel_ErrorPDU, pdu_seq: count &default=0);
     global CancelErrorPDU_evt: event(c: connection, direction: string, pdu: Cancel_ErrorPDU);
+    global ConcludeErrorPDU_evt: event(c: connection, direction: string, pdu: Conclude_ErrorPDU, pdu_seq: count &default=0);
     global ConcludeErrorPDU_evt: event(c: connection, direction: string, pdu: Conclude_ErrorPDU);
 
     # =====================================================================
@@ -74,39 +95,65 @@ export {
     # 变量级事件：在读、写或上报变量（或变量列表）时触发；
     # 一个 PDU 可能产生多个此类事件。
     # =====================================================================
+    global VariableReadRequest: event(c: connection, direction: string, invokeID: int, name: ObjectName, pdu_seq: count &default=0);
     global VariableReadRequest: event(c: connection, direction: string, invokeID: int, name: ObjectName);
+    global VariableListReadRequest: event(c: connection, direction: string, invokeID: int, listname: ObjectName, pdu_seq: count &default=0);
     global VariableListReadRequest: event(c: connection, direction: string, invokeID: int, listname: ObjectName);
+    global VariableReadResponse: event(c: connection, direction: string, invokeID: int, name: ObjectName, data: Data, pdu_seq: count &default=0);
     global VariableReadResponse: event(c: connection, direction: string, invokeID: int, name: ObjectName, data: Data);
+    global VariableReadResponseError: event(c: connection, direction: string, invokeID: int, name: ObjectName, error: DataAccessError, pdu_seq: count &default=0);
     global VariableReadResponseError: event(c: connection, direction: string, invokeID: int, name: ObjectName, error: DataAccessError);
+    global VariableReadConfirmedError: event(c: connection, direction: string, invokeID: int, name: ObjectName, response: Confirmed_ErrorPDU, pdu_seq: count &default=0);
     global VariableReadConfirmedError: event(c: connection, direction: string, invokeID: int, name: ObjectName, response: Confirmed_ErrorPDU);
+    global VariableListReadResponse: event(c: connection, direction: string, invokeID: int, listname: ObjectName, listindex: count, data: Data, pdu_seq: count &default=0);
     global VariableListReadResponse: event(c: connection, direction: string, invokeID: int, listname: ObjectName, listindex: count, data: Data);
+    global VariableListReadResponseError: event(c: connection, direction: string, invokeID: int, listname: ObjectName, listindex: count, error: DataAccessError, pdu_seq: count &default=0);
     global VariableListReadResponseError: event(c: connection, direction: string, invokeID: int, listname: ObjectName, listindex: count, error: DataAccessError);
+    global VariableListReadConfirmedError: event(c: connection, direction: string, invokeID: int, listname: ObjectName, listindex: count, response: Confirmed_ErrorPDU, pdu_seq: count &default=0);
     global VariableListReadConfirmedError: event(c: connection, direction: string, invokeID: int, listname: ObjectName, listindex: count, response: Confirmed_ErrorPDU);
 
+    global VariableWriteRequest: event(c: connection, direction: string, invokeID: int, name: ObjectName, data: Data, pdu_seq: count &default=0);
     global VariableWriteRequest: event(c: connection, direction: string, invokeID: int, name: ObjectName, data: Data);
+    global VariableListWriteRequest: event(c: connection, direction: string, invokeID: int, listname: ObjectName, data: Data, pdu_seq: count &default=0);
     global VariableListWriteRequest: event(c: connection, direction: string, invokeID: int, listname: ObjectName, data: Data);
+    global VariableWriteResponse: event(c: connection, direction: string, invokeID: int, name: ObjectName, data: Data, pdu_seq: count &default=0);
     global VariableWriteResponse: event(c: connection, direction: string, invokeID: int, name: ObjectName, data: Data);
+    global VariableWriteResponseError: event(c: connection, direction: string, invokeID: int, name: ObjectName, data: Data, error: DataAccessError, pdu_seq: count &default=0);
     global VariableWriteResponseError: event(c: connection, direction: string, invokeID: int, name: ObjectName, data: Data, error: DataAccessError);
+    global VariableWriteConfirmedError: event(c: connection, direction: string, invokeID: int, name: ObjectName, data: Data, response: Confirmed_ErrorPDU, pdu_seq: count &default=0);
     global VariableWriteConfirmedError: event(c: connection, direction: string, invokeID: int, name: ObjectName, data: Data, response: Confirmed_ErrorPDU);
+    global VariableListWriteResponse: event(c: connection, direction: string, invokeID: int, listname: ObjectName, listindex: count, data: Data, pdu_seq: count &default=0);
     global VariableListWriteResponse: event(c: connection, direction: string, invokeID: int, listname: ObjectName, listindex: count, data: Data);
+    global VariableListWriteResponseError: event(c: connection, direction: string, invokeID: int, listname: ObjectName, listindex: count, data: Data, error: DataAccessError, pdu_seq: count &default=0);
     global VariableListWriteResponseError: event(c: connection, direction: string, invokeID: int, listname: ObjectName, listindex: count, data: Data, error: DataAccessError);
+    global VariableListWriteConfirmedError: event(c: connection, direction: string, invokeID: int, listname: ObjectName, listindex: count, data: Data, response: Confirmed_ErrorPDU, pdu_seq: count &default=0);
     global VariableListWriteConfirmedError: event(c: connection, direction: string, invokeID: int, listname: ObjectName, listindex: count, data: Data, response: Confirmed_ErrorPDU);
 
+    global VariableReport: event(c: connection, direction: string, name: ObjectName, data: Data, pdu_seq: count &default=0);
     global VariableReport: event(c: connection, direction: string, name: ObjectName, data: Data);
+    global VariableReportError: event(c: connection, direction: string, name: ObjectName, error: DataAccessError, pdu_seq: count &default=0);
     global VariableReportError: event(c: connection, direction: string, name: ObjectName, error: DataAccessError);
+    global VariableListReport: event(c: connection, direction: string, listname: ObjectName, listindex: count, data: Data, pdu_seq: count &default=0);
     global VariableListReport: event(c: connection, direction: string, listname: ObjectName, listindex: count, data: Data);
+    global VariableListReportError: event(c: connection, direction: string, listname: ObjectName, listindex: count, error: DataAccessError, pdu_seq: count &default=0);
     global VariableListReportError: event(c: connection, direction: string, listname: ObjectName, listindex: count, error: DataAccessError);
 
     # =====================================================================
     # 配对级事件：invokeID 在缓存中命中时，将请求与响应（或错误）一并触发。
     # =====================================================================
+    global NameList: event(c: connection, direction: string, invokeID: int, request: GetNameList_Request, response: GetNameList_Response, pdu_seq: count &default=0);
     global NameList: event(c: connection, direction: string, invokeID: int, request: GetNameList_Request, response: GetNameList_Response);
+    global NameListError: event (c: connection, direction: string, invokeID: int, request: GetNameList_Request, response: Confirmed_ErrorPDU, pdu_seq: count &default=0);
     global NameListError: event (c: connection, direction: string, invokeID: int, request: GetNameList_Request, response: Confirmed_ErrorPDU);
 
+    global VariableAccessAttributes: event(c: connection, direction: string, invokeID: int, request: GetVariableAccessAttributes_Request, response: GetVariableAccessAttributes_Response, pdu_seq: count &default=0);
     global VariableAccessAttributes: event(c: connection, direction: string, invokeID: int, request: GetVariableAccessAttributes_Request, response: GetVariableAccessAttributes_Response);
+    global VariableAccessAttributesError: event(c: connection, direction: string, invokeID: int, request: GetVariableAccessAttributes_Request, response: Confirmed_ErrorPDU, pdu_seq: count &default=0);
     global VariableAccessAttributesError: event(c: connection, direction: string, invokeID: int, request: GetVariableAccessAttributes_Request, response: Confirmed_ErrorPDU);
 
+    global NamedVariableListAttributes: event(c: connection, direction: string, invokeID: int, request: GetNamedVariableListAttributes_Request, response: GetNamedVariableListAttributes_Response, pdu_seq: count &default=0);
     global NamedVariableListAttributes: event(c: connection, direction: string, invokeID: int, request: GetNamedVariableListAttributes_Request, response: GetNamedVariableListAttributes_Response);
+    global NamedVariableListAttributesError: event(c: connection, direction: string, invokeID: int, request: GetNamedVariableListAttributes_Request, response: Confirmed_ErrorPDU, pdu_seq: count &default=0);
     global NamedVariableListAttributesError: event(c: connection, direction: string, invokeID: int, request: GetNamedVariableListAttributes_Request, response: Confirmed_ErrorPDU);
 }
 
@@ -216,9 +263,11 @@ function service_metadata(pdu: MMSpdu): ServiceMetadata {
 # =====================================================================
 event mms::mms_pdu(c: connection, is_orig: bool, pdu: MMSpdu) {
     local direction = is_orig ? "orig_to_resp" : "resp_to_orig";
+    local pdu_seq: count = 0;
     if (log_pdu) {
         ++c$mms_pdu_seq;
-        event pdu_decoded(c, direction, c$mms_pdu_seq, current_event_time(), service_metadata(pdu));
+        pdu_seq = c$mms_pdu_seq;
+        event pdu_decoded(c, direction, pdu_seq, current_event_time(), service_metadata(pdu));
     }
 
     # Initiate 阶段（MMS 会话建立，非底层 TCP 连接）。
@@ -247,14 +296,16 @@ event mms::mms_pdu(c: connection, is_orig: bool, pdu: MMSpdu) {
                 c,
                 direction,
                 pdu $ confirmed_RequestPDU $ invokeID,
-                pdu $ confirmed_RequestPDU $ confirmedServiceRequest $ read
+                pdu $ confirmed_RequestPDU $ confirmedServiceRequest $ read,
+                pdu_seq
             );
         } else if(pdu $ confirmed_RequestPDU $ confirmedServiceRequest ?$ write) {
             event writeRequest(
                 c,
                 direction,
                 pdu $ confirmed_RequestPDU $ invokeID,
-                pdu $ confirmed_RequestPDU $ confirmedServiceRequest $ write
+                pdu $ confirmed_RequestPDU $ confirmedServiceRequest $ write,
+                pdu_seq
             );
         } else if(pdu $ confirmed_RequestPDU $ confirmedServiceRequest ?$ getNameList) {
             event getNameListRequest(
@@ -282,7 +333,8 @@ event mms::mms_pdu(c: connection, is_orig: bool, pdu: MMSpdu) {
                 c,
                 direction,
                 pdu $ confirmed_RequestPDU $ invokeID,
-                pdu $ confirmed_RequestPDU $ confirmedServiceRequest $ obtainFile
+                pdu $ confirmed_RequestPDU $ confirmedServiceRequest $ obtainFile,
+                pdu_seq
             );
         } else if(pdu $ confirmed_RequestPDU $ confirmedServiceRequest ?$ fileOpen) {
             event fileOpenRequest(
@@ -296,7 +348,8 @@ event mms::mms_pdu(c: connection, is_orig: bool, pdu: MMSpdu) {
                 c,
                 direction,
                 pdu $ confirmed_RequestPDU $ invokeID,
-                pdu $ confirmed_RequestPDU $ confirmedServiceRequest $ fileRead
+                pdu $ confirmed_RequestPDU $ confirmedServiceRequest $ fileRead,
+                pdu_seq
             );
         } else if(pdu $ confirmed_RequestPDU $ confirmedServiceRequest ?$ fileClose) {
             event fileCloseRequest(
@@ -317,14 +370,16 @@ event mms::mms_pdu(c: connection, is_orig: bool, pdu: MMSpdu) {
                 c,
                 direction,
                 pdu $ confirmed_RequestPDU $ invokeID,
-                pdu $ confirmed_RequestPDU $ confirmedServiceRequest $ fileDelete
+                pdu $ confirmed_RequestPDU $ confirmedServiceRequest $ fileDelete,
+                pdu_seq
             );
         } else if(pdu $ confirmed_RequestPDU $ confirmedServiceRequest ?$ fileDirectory) {
             event fileDirectoryRequest(
                 c,
                 direction,
                 pdu $ confirmed_RequestPDU $ invokeID,
-                pdu $ confirmed_RequestPDU $ confirmedServiceRequest $ fileDirectory
+                pdu $ confirmed_RequestPDU $ confirmedServiceRequest $ fileDirectory,
+                pdu_seq
             );
         }
     # Confirmed 响应：按服务类型分发；多数服务凭 invokeID 与请求配对
@@ -335,35 +390,40 @@ event mms::mms_pdu(c: connection, is_orig: bool, pdu: MMSpdu) {
                 c,
                 direction,
                 pdu $ confirmed_ResponsePDU $ invokeID,
-                pdu $ confirmed_ResponsePDU $ confirmedServiceResponse $ read
+                pdu $ confirmed_ResponsePDU $ confirmedServiceResponse $ read,
+                pdu_seq
             );
         } else if(pdu $ confirmed_ResponsePDU $ confirmedServiceResponse ?$ write) {
             event writeResponse(
                 c,
                 direction,
                 pdu $ confirmed_ResponsePDU $ invokeID,
-                pdu $ confirmed_ResponsePDU $ confirmedServiceResponse $ write
+                pdu $ confirmed_ResponsePDU $ confirmedServiceResponse $ write,
+                pdu_seq
             );
         } else if(pdu $ confirmed_ResponsePDU $ confirmedServiceResponse ?$ getNameList) {
             event getNameListResponse(
                 c,
                 direction,
                 pdu $ confirmed_ResponsePDU $ invokeID,
-                pdu $ confirmed_ResponsePDU $ confirmedServiceResponse $ getNameList
+                pdu $ confirmed_ResponsePDU $ confirmedServiceResponse $ getNameList,
+                pdu_seq
             );
         } else if(pdu $ confirmed_ResponsePDU $ confirmedServiceResponse ?$ getVariableAccessAttributes) {
             event getVariableAccessAttributesResponse(
                 c,
                 direction,
                 pdu $ confirmed_ResponsePDU $ invokeID,
-                pdu $ confirmed_ResponsePDU $ confirmedServiceResponse $ getVariableAccessAttributes
+                pdu $ confirmed_ResponsePDU $ confirmedServiceResponse $ getVariableAccessAttributes,
+                pdu_seq
             );
         } else if(pdu $ confirmed_ResponsePDU $ confirmedServiceResponse ?$ getNamedVariableListAttributes) {
             event getNamedVariableListAttributesResponse(
                 c,
                 direction,
                 pdu $ confirmed_ResponsePDU $ invokeID,
-                pdu $ confirmed_ResponsePDU $ confirmedServiceResponse $ getNamedVariableListAttributes
+                pdu $ confirmed_ResponsePDU $ confirmedServiceResponse $ getNamedVariableListAttributes,
+                pdu_seq
             );
         } else if(pdu $ confirmed_ResponsePDU $ confirmedServiceResponse ?$ identify) {
             event IdentifyResponse(
@@ -383,7 +443,8 @@ event mms::mms_pdu(c: connection, is_orig: bool, pdu: MMSpdu) {
                 c,
                 direction,
                 pdu $ confirmed_ResponsePDU $ invokeID,
-                pdu $ confirmed_ResponsePDU $ confirmedServiceResponse $ fileOpen
+                pdu $ confirmed_ResponsePDU $ confirmedServiceResponse $ fileOpen,
+                pdu_seq
             );
         } else if(pdu $ confirmed_ResponsePDU $ confirmedServiceResponse ?$ fileRead) {
             event fileReadResponse(
@@ -397,7 +458,8 @@ event mms::mms_pdu(c: connection, is_orig: bool, pdu: MMSpdu) {
                 c,
                 direction,
                 pdu $ confirmed_ResponsePDU $ invokeID,
-                pdu $ confirmed_ResponsePDU $ confirmedServiceResponse $ fileClose
+                pdu $ confirmed_ResponsePDU $ confirmedServiceResponse $ fileClose,
+                pdu_seq
             );
         } else if(pdu $ confirmed_ResponsePDU $ confirmedServiceResponse ?$ fileRename) {
             event fileRenameResponse(
@@ -428,34 +490,39 @@ event mms::mms_pdu(c: connection, is_orig: bool, pdu: MMSpdu) {
             c,
             direction,
             pdu $ confirmed_ErrorPDU $ invokeID,
-            pdu $ confirmed_ErrorPDU
+            pdu $ confirmed_ErrorPDU,
+            pdu_seq
         );
     # Reject PDU：没有 invokeID 缓存可配对，直接输出到通用错误日志。
     } else if(pdu ?$ rejectPDU) {
         event RejectPDU_evt(
             c,
             direction,
-            pdu $ rejectPDU
+            pdu $ rejectPDU,
+            pdu_seq
         );
     # Cancel / Conclude 错误：写入通用错误日志。
     } else if(pdu ?$ cancel_ErrorPDU) {
         event CancelErrorPDU_evt(
             c,
             direction,
-            pdu $ cancel_ErrorPDU
+            pdu $ cancel_ErrorPDU,
+            pdu_seq
         );
     } else if(pdu ?$ conclude_ErrorPDU) {
         event ConcludeErrorPDU_evt(
             c,
             direction,
-            pdu $ conclude_ErrorPDU
+            pdu $ conclude_ErrorPDU,
+            pdu_seq
         );
     # Unconfirmed PDU 中的 informationReport（无 invokeID；其他 unconfirmed 服务未实现）。
     } else if(pdu ?$ unconfirmed_PDU && pdu$unconfirmed_PDU$unconfirmedService?$informationReport) {
         event informationReport_evt(
             c,
             direction,
-            pdu $ unconfirmed_PDU $ unconfirmedService $ informationReport
+            pdu $ unconfirmed_PDU $ unconfirmedService $ informationReport,
+            pdu_seq
         );
     }
 
@@ -464,22 +531,22 @@ event mms::mms_pdu(c: connection, is_orig: bool, pdu: MMSpdu) {
 # =====================================================================
 # 将 InformationReport PDU 映射为 VariableReport / VariableListReport 等事件。
 # =====================================================================
-event informationReport_evt(c: connection, direction: string, pdu: InformationReport) {
+event informationReport_evt(c: connection, direction: string, pdu: InformationReport, pdu_seq: count) {
     local name: ObjectName;
     for(i in pdu $ listOfAccessResult) {
         if(pdu $ variableAccessSpecification ?$ listOfVariable) {
             name = pdu $ variableAccessSpecification $ listOfVariable[i] $ variableSpecification $ name;
             if(pdu $ listOfAccessResult[i] ?$ success) {
-                event VariableReport(c, direction, name, pdu $ listOfAccessResult[i] $ success);
+                event VariableReport(c, direction, name, pdu $ listOfAccessResult[i] $ success, pdu_seq);
             } else {
-                event VariableReportError(c, direction, name, pdu $ listOfAccessResult[i] $ failure);
+                event VariableReportError(c, direction, name, pdu $ listOfAccessResult[i] $ failure, pdu_seq);
             }
         } else {
             name = pdu $ variableAccessSpecification $ variableListName;
             if(pdu $ listOfAccessResult[i] ?$ success) {
-                event VariableListReport(c, direction, name, i, pdu $ listOfAccessResult[i] $ success);
+                event VariableListReport(c, direction, name, i, pdu $ listOfAccessResult[i] $ success, pdu_seq);
             } else {
-                event VariableListReportError(c, direction, name, i, pdu $ listOfAccessResult[i] $ failure);
+                event VariableListReportError(c, direction, name, i, pdu $ listOfAccessResult[i] $ failure, pdu_seq);
             }
         }
     }

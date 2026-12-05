@@ -26,6 +26,7 @@ export {
         success:   bool     &log;
         diag:      string   &log &optional;
         invoke_id: int      &log &optional;
+        pdu_seq: count &log &optional;
     };
 
     # 变量列表一项一条记录 → mms_varlist_access.log
@@ -44,6 +45,7 @@ export {
         success:   bool     &log;
         diag:      string   &log &optional;
         invoke_id: int      &log &optional;
+        pdu_seq: count &log &optional;
     };
 
     # 声明两条日志 event，供 zeek_init 里 Log::create_stream 的 $ev 绑定（不是 MMS 协议事件）：
@@ -118,15 +120,15 @@ event zeek_init() &priority=5
     #   $path     — 输出到哪个文件（如 mms_var_access.log）
     #   $ev       — 每次 Log::write 写日志时，Zeek 先触发哪个 event事件，再落盘
     # 单变量 → mms_var_access.log
-    Log::create_stream(mms::LOG_VAR_ACCESS, [$columns = VariableAccess, $ev = log_mms_var_access, $path="mms_var_access"]);
+    mms_create_detail_stream(mms::LOG_VAR_ACCESS, [$columns = VariableAccess, $ev = log_mms_var_access, $path="mms_var_access"]);
     # 变量列表 → mms_varlist_access.log
-    Log::create_stream(mms::LOG_VARLIST_ACCESS, [$columns = VariableListAccess, $ev = log_mms_varlist_access, $path="mms_varlist_access"]);
+    mms_create_detail_stream(mms::LOG_VARLIST_ACCESS, [$columns = VariableListAccess, $ev = log_mms_varlist_access, $path="mms_varlist_access"]);
 }
 
 # =====================================================================
 # 单变量：Confirmed 读/写响应（成功/失败）→ mms_var_access.log
 # =====================================================================
-event VariableReadRequest(c: connection, direction: string, invokeID: int, name: ObjectName) {
+event VariableReadRequest(c: connection, direction: string, invokeID: int, name: ObjectName, pdu_seq: count) {
 
     if(!log_var_access) return;
 
@@ -146,10 +148,13 @@ event VariableReadRequest(c: connection, direction: string, invokeID: int, name:
     ];
     rec = add_object_path_fields(rec, name);
 
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
+
     Log::write(LOG_VAR_ACCESS, rec);
 }
 
-event VariableReadResponse(c: connection, direction: string, invokeID: int, name: ObjectName, data: Data) {
+event VariableReadResponse(c: connection, direction: string, invokeID: int, name: ObjectName, data: Data, pdu_seq: count) {
 
     if(!log_var_access) return;
 
@@ -170,10 +175,13 @@ event VariableReadResponse(c: connection, direction: string, invokeID: int, name
     ];
     rec = add_object_path_fields(rec, name);
 
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
+
     Log::write(LOG_VAR_ACCESS, rec);
 }
 
-event VariableWriteRequest(c: connection, direction: string, invokeID: int, name: ObjectName, data: Data) {
+event VariableWriteRequest(c: connection, direction: string, invokeID: int, name: ObjectName, data: Data, pdu_seq: count) {
 
     if(!log_var_access) return;
 
@@ -194,10 +202,13 @@ event VariableWriteRequest(c: connection, direction: string, invokeID: int, name
     ];
     rec = add_object_path_fields(rec, name);
 
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
+
     Log::write(LOG_VAR_ACCESS, rec);
 }
 
-event VariableWriteResponse(c: connection, direction: string, invokeID: int, name: ObjectName, data: Data) {
+event VariableWriteResponse(c: connection, direction: string, invokeID: int, name: ObjectName, data: Data, pdu_seq: count) {
 
     if(!log_var_access) return;
 
@@ -218,10 +229,13 @@ event VariableWriteResponse(c: connection, direction: string, invokeID: int, nam
     ];
     rec = add_object_path_fields(rec, name);
 
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
+
     Log::write(LOG_VAR_ACCESS, rec);
 }
 
-event VariableReadResponseError(c: connection, direction: string, invokeID: int, name: ObjectName, error: DataAccessError) {
+event VariableReadResponseError(c: connection, direction: string, invokeID: int, name: ObjectName, error: DataAccessError, pdu_seq: count) {
 
     if(!log_var_access) return;
 
@@ -248,10 +262,13 @@ event VariableReadResponseError(c: connection, direction: string, invokeID: int,
     ];
     rec = add_object_path_fields(rec, name);
 
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
+
     Log::write(LOG_VAR_ACCESS, rec);
 }
 
-event VariableReadConfirmedError(c: connection, direction: string, invokeID: int, name: ObjectName, response: Confirmed_ErrorPDU) {
+event VariableReadConfirmedError(c: connection, direction: string, invokeID: int, name: ObjectName, response: Confirmed_ErrorPDU, pdu_seq: count) {
 
     if(!log_var_access) return;
 
@@ -278,10 +295,13 @@ event VariableReadConfirmedError(c: connection, direction: string, invokeID: int
     ];
     rec = add_object_path_fields(rec, name);
 
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
+
     Log::write(LOG_VAR_ACCESS, rec);
 }
 
-event VariableWriteResponseError(c: connection, direction: string, invokeID: int, name: ObjectName, data: Data, error: DataAccessError) {
+event VariableWriteResponseError(c: connection, direction: string, invokeID: int, name: ObjectName, data: Data, error: DataAccessError, pdu_seq: count) {
 
     if(!log_var_access) return;
 
@@ -309,10 +329,13 @@ event VariableWriteResponseError(c: connection, direction: string, invokeID: int
     ];
     rec = add_object_path_fields(rec, name);
 
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
+
     Log::write(LOG_VAR_ACCESS, rec);
 }
 
-event VariableWriteConfirmedError(c: connection, direction: string, invokeID: int, name: ObjectName, data: Data, response: Confirmed_ErrorPDU) {
+event VariableWriteConfirmedError(c: connection, direction: string, invokeID: int, name: ObjectName, data: Data, response: Confirmed_ErrorPDU, pdu_seq: count) {
 
     if(!log_var_access) return;
 
@@ -339,6 +362,9 @@ event VariableWriteConfirmedError(c: connection, direction: string, invokeID: in
         $invoke_id=common_fields$invoke_id
     ];
     rec = add_object_path_fields(rec, name);
+
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
 
     Log::write(LOG_VAR_ACCESS, rec);
 }
@@ -347,7 +373,7 @@ event VariableWriteConfirmedError(c: connection, direction: string, invokeID: in
 # =====================================================================
 # 变量列表：Confirmed 读/写响应（成功 / 失败）→ mms_varlist_access.log
 # =====================================================================
-event VariableListReadRequest(c: connection, direction: string, invokeID: int, listname: ObjectName) {
+event VariableListReadRequest(c: connection, direction: string, invokeID: int, listname: ObjectName, pdu_seq: count) {
 
     if(!log_var_access) return;
 
@@ -368,10 +394,13 @@ event VariableListReadRequest(c: connection, direction: string, invokeID: int, l
     ];
     rec = add_varlist_object_path_fields(rec, listname);
 
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
+
     Log::write(LOG_VARLIST_ACCESS, rec);
 }
 
-event VariableListReadResponse(c: connection, direction: string, invokeID: int, listname: ObjectName, listindex: count, data: Data) {
+event VariableListReadResponse(c: connection, direction: string, invokeID: int, listname: ObjectName, listindex: count, data: Data, pdu_seq: count) {
 
     if(!log_var_access) return;
 
@@ -393,10 +422,13 @@ event VariableListReadResponse(c: connection, direction: string, invokeID: int, 
     ];
     rec = add_varlist_object_path_fields(rec, listname);
 
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
+
     Log::write(LOG_VARLIST_ACCESS, rec);
 }
 
-event VariableListReadResponseError(c: connection, direction: string, invokeID: int, listname: ObjectName, listindex: count, error: DataAccessError) {
+event VariableListReadResponseError(c: connection, direction: string, invokeID: int, listname: ObjectName, listindex: count, error: DataAccessError, pdu_seq: count) {
 
     if(!log_var_access) return;
 
@@ -424,10 +456,13 @@ event VariableListReadResponseError(c: connection, direction: string, invokeID: 
     ];
     rec = add_varlist_object_path_fields(rec, listname);
 
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
+
     Log::write(LOG_VARLIST_ACCESS, rec);
 }
 
-event VariableListReadConfirmedError(c: connection, direction: string, invokeID: int, listname: ObjectName, listindex: count, response: Confirmed_ErrorPDU) {
+event VariableListReadConfirmedError(c: connection, direction: string, invokeID: int, listname: ObjectName, listindex: count, response: Confirmed_ErrorPDU, pdu_seq: count) {
 
     if(!log_var_access) return;
 
@@ -455,10 +490,13 @@ event VariableListReadConfirmedError(c: connection, direction: string, invokeID:
     ];
     rec = add_varlist_object_path_fields(rec, listname);
 
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
+
     Log::write(LOG_VARLIST_ACCESS, rec);
 }
 
-event VariableListWriteRequest(c: connection, direction: string, invokeID: int, listname: ObjectName, data: Data) {
+event VariableListWriteRequest(c: connection, direction: string, invokeID: int, listname: ObjectName, data: Data, pdu_seq: count) {
     if(!log_var_access) return;
 
     local common_fields = mms_log_common_fields(c, direction, invokeID, mms_result_fields());
@@ -479,10 +517,13 @@ event VariableListWriteRequest(c: connection, direction: string, invokeID: int, 
     ];
     rec = add_varlist_object_path_fields(rec, listname);
 
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
+
     Log::write(LOG_VARLIST_ACCESS, rec);
 }
 
-event VariableListWriteResponse(c: connection, direction: string, invokeID: int, listname: ObjectName, listindex: count, data: Data) {
+event VariableListWriteResponse(c: connection, direction: string, invokeID: int, listname: ObjectName, listindex: count, data: Data, pdu_seq: count) {
 
     if(!log_var_access) return;
 
@@ -504,10 +545,13 @@ event VariableListWriteResponse(c: connection, direction: string, invokeID: int,
     ];
     rec = add_varlist_object_path_fields(rec, listname);
 
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
+
     Log::write(LOG_VARLIST_ACCESS, rec);
 }
 
-event VariableListWriteResponseError(c: connection, direction: string, invokeID: int, listname: ObjectName, listindex: count, data: Data, error: DataAccessError) {
+event VariableListWriteResponseError(c: connection, direction: string, invokeID: int, listname: ObjectName, listindex: count, data: Data, error: DataAccessError, pdu_seq: count) {
 
     if(!log_var_access) return;
 
@@ -536,10 +580,13 @@ event VariableListWriteResponseError(c: connection, direction: string, invokeID:
     ];
     rec = add_varlist_object_path_fields(rec, listname);
 
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
+
     Log::write(LOG_VARLIST_ACCESS, rec);
 }
 
-event VariableListWriteConfirmedError(c: connection, direction: string, invokeID: int, listname: ObjectName, listindex: count, data: Data, response: Confirmed_ErrorPDU) {
+event VariableListWriteConfirmedError(c: connection, direction: string, invokeID: int, listname: ObjectName, listindex: count, data: Data, response: Confirmed_ErrorPDU, pdu_seq: count) {
 
     if(!log_var_access) return;
 
@@ -567,6 +614,9 @@ event VariableListWriteConfirmedError(c: connection, direction: string, invokeID
         $invoke_id=common_fields$invoke_id
     ];
     rec = add_varlist_object_path_fields(rec, listname);
+
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
 
     Log::write(LOG_VARLIST_ACCESS, rec);
 }
@@ -577,7 +627,7 @@ event VariableListWriteConfirmedError(c: connection, direction: string, invokeID
 # =====================================================================
 # InformationReport 属于 Unconfirmed MMS 流量，协议层没有 invoke ID。
 # 因此这些日志记录刻意不设置 invoke_id，用空值表达该协议事实。
-event VariableReport(c: connection, direction: string, name: ObjectName, data: Data) {
+event VariableReport(c: connection, direction: string, name: ObjectName, data: Data, pdu_seq: count) {
 
     if(!log_var_access) return;
 
@@ -596,10 +646,13 @@ event VariableReport(c: connection, direction: string, name: ObjectName, data: D
     ];
     rec = add_object_path_fields(rec, name);
 
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
+
     Log::write(LOG_VAR_ACCESS, rec);
 }
 
-event VariableReportError(c: connection, direction: string, name: ObjectName, error: DataAccessError) {
+event VariableReportError(c: connection, direction: string, name: ObjectName, error: DataAccessError, pdu_seq: count) {
 
     if(!log_var_access) return;
 
@@ -618,10 +671,13 @@ event VariableReportError(c: connection, direction: string, name: ObjectName, er
     ];
     rec = add_object_path_fields(rec, name);
 
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
+
     Log::write(LOG_VAR_ACCESS, rec);
 }
 
-event VariableListReport(c: connection, direction: string, listname: ObjectName, listindex: count, data: Data) {
+event VariableListReport(c: connection, direction: string, listname: ObjectName, listindex: count, data: Data, pdu_seq: count) {
     if(!log_var_access) return;
 
     local rec: VariableListAccess = [
@@ -639,11 +695,14 @@ event VariableListReport(c: connection, direction: string, listname: ObjectName,
         $success=T
     ];
     rec = add_varlist_object_path_fields(rec, listname);
+
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
 
     Log::write(LOG_VARLIST_ACCESS, rec);
 }
 
-event VariableListReportError(c: connection, direction: string, listname: ObjectName, listindex: count, error: DataAccessError) {
+event VariableListReportError(c: connection, direction: string, listname: ObjectName, listindex: count, error: DataAccessError, pdu_seq: count) {
     if(!log_var_access) return;
 
     local rec: VariableListAccess = [
@@ -661,6 +720,9 @@ event VariableListReportError(c: connection, direction: string, listname: Object
         $diag=remove_ns(cat(error))
     ];
     rec = add_varlist_object_path_fields(rec, listname);
+
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
 
     Log::write(LOG_VARLIST_ACCESS, rec);
 }

@@ -29,6 +29,7 @@ export {
         parse_error: string &log;
         is_high_risk_operation: bool &log;
         success:   bool     &log;
+        pdu_seq: count &log &optional;
     };
 
     global log_mms_file_service: event(rec: FileService);
@@ -56,7 +57,8 @@ function write_file_service(
     operation: string,
     file_handle: int,
     file_path: string,
-    result_fields: MMS_ResultFields
+    result_fields: MMS_ResultFields,
+    pdu_seq: count
 ) {
     local common_fields = mms_log_common_fields(c, direction, invokeID, result_fields);
     local rec: FileService = [
@@ -85,6 +87,9 @@ function write_file_service(
     if(file_handle >= 0)
         rec$file_handle = file_handle;
 
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
+
     Log::write(LOG_FILE_SERVICE, rec);
 }
 
@@ -98,7 +103,8 @@ function visible_request_result(): MMS_ResultFields {
     );
 }
 
-function write_obtain_file_service(c: connection, direction: string, invokeID: int, pdu: ObtainFile_Request) {
+function write_obtain_file_service(c: connection, direction: string, invokeID: int,
+                                   pdu: ObtainFile_Request, pdu_seq: count) {
     local source_file_path = fileName_to_string(pdu$sourceFile);
     local destination_file_path = fileName_to_string(pdu$destinationFile);
     local file_path = source_file_path + " -> " + destination_file_path;
@@ -125,6 +131,9 @@ function write_obtain_file_service(c: connection, direction: string, invokeID: i
         $is_high_risk_operation=mms_is_high_risk_operation("obtain_file"),
         $success=common_fields$success
     ];
+
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
 
     Log::write(LOG_FILE_SERVICE, rec);
 }
@@ -161,13 +170,13 @@ function directory_request_path(pdu: FileDirectory_Request): string {
 
 event zeek_init() &priority=5
 {
-    Log::create_stream(mms::LOG_FILE_SERVICE,
+    mms_create_detail_stream(mms::LOG_FILE_SERVICE,
         [$columns = FileService,
         $ev = log_mms_file_service,
         $path="mms_file_service"]);
 }
 
-event fileOpenResponse(c: connection, direction: string, invokeID: int, pdu: FileOpen_Response) {
+event fileOpenResponse(c: connection, direction: string, invokeID: int, pdu: FileOpen_Response, pdu_seq: count) {
     if(! log_file_service)
         return;
 
@@ -183,10 +192,10 @@ event fileOpenResponse(c: connection, direction: string, invokeID: int, pdu: Fil
     c$mms_file_handles[file_handle] = file_path;
 
     local result_fields = mms_result_fields();
-    write_file_service(c, direction, invokeID, "file_open", file_handle, file_path, result_fields);
+    write_file_service(c, direction, invokeID, "file_open", file_handle, file_path, result_fields, pdu_seq);
 }
 
-event fileReadRequest(c: connection, direction: string, invokeID: int, pdu: FileRead_Request) {
+event fileReadRequest(c: connection, direction: string, invokeID: int, pdu: FileRead_Request, pdu_seq: count) {
     if(! log_file_service)
         return;
 
@@ -194,10 +203,10 @@ event fileReadRequest(c: connection, direction: string, invokeID: int, pdu: File
     local file_path = file_handle_path(c, file_handle);
     local result_fields = file_handle_result(c, file_handle);
 
-    write_file_service(c, direction, invokeID, "file_read", file_handle, file_path, result_fields);
+    write_file_service(c, direction, invokeID, "file_read", file_handle, file_path, result_fields, pdu_seq);
 }
 
-event fileCloseResponse(c: connection, direction: string, invokeID: int, pdu: FileClose_Response) {
+event fileCloseResponse(c: connection, direction: string, invokeID: int, pdu: FileClose_Response, pdu_seq: count) {
     if(! log_file_service)
         return;
 
@@ -208,13 +217,13 @@ event fileCloseResponse(c: connection, direction: string, invokeID: int, pdu: Fi
     local file_path = file_handle_path(c, file_handle);
     local result_fields = file_handle_result(c, file_handle);
 
-    write_file_service(c, direction, invokeID, "file_close", file_handle, file_path, result_fields);
+    write_file_service(c, direction, invokeID, "file_close", file_handle, file_path, result_fields, pdu_seq);
 
     if(c?$mms_file_handles && file_handle in c$mms_file_handles)
         delete c$mms_file_handles[file_handle];
 }
 
-event fileDeleteRequest(c: connection, direction: string, invokeID: int, pdu: FileDelete_Request) {
+event fileDeleteRequest(c: connection, direction: string, invokeID: int, pdu: FileDelete_Request, pdu_seq: count) {
     if(! log_file_service)
         return;
 
@@ -225,11 +234,12 @@ event fileDeleteRequest(c: connection, direction: string, invokeID: int, pdu: Fi
         "file_delete",
         -1,
         fileName_to_string(pdu),
-        visible_request_result()
+        visible_request_result(),
+        pdu_seq
     );
 }
 
-event fileDirectoryRequest(c: connection, direction: string, invokeID: int, pdu: FileDirectory_Request) {
+event fileDirectoryRequest(c: connection, direction: string, invokeID: int, pdu: FileDirectory_Request, pdu_seq: count) {
     if(! log_file_service)
         return;
 
@@ -240,15 +250,16 @@ event fileDirectoryRequest(c: connection, direction: string, invokeID: int, pdu:
         "file_directory",
         -1,
         directory_request_path(pdu),
-        visible_request_result()
+        visible_request_result(),
+        pdu_seq
     );
 }
 
-event obtainFileRequest(c: connection, direction: string, invokeID: int, pdu: ObtainFile_Request) {
+event obtainFileRequest(c: connection, direction: string, invokeID: int, pdu: ObtainFile_Request, pdu_seq: count) {
     if(! log_file_service)
         return;
 
-    write_obtain_file_service(c, direction, invokeID, pdu);
+    write_obtain_file_service(c, direction, invokeID, pdu, pdu_seq);
 }
 
 event connection_state_remove(c: connection) {
