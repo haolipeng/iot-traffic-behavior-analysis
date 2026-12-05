@@ -5,6 +5,7 @@
 
 import csv
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -70,5 +71,30 @@ def main(tool, read, report):
     print("Read order, missing row, type, missing business log, duplicate PDU and one-sided report verified")
 
 
+def check_sequence_links(tool, linked):
+    records = check(tool, linked, 0, "match")
+    assert [record.get("pdu_seq") for record in records] == [3, 4], records
+    with tempfile.TemporaryDirectory() as tmp:
+        run = Path(tmp) / "copy"
+        shutil.copytree(linked, run)
+        log = run / "zeek/mms_var_access.log"
+        lines = log.read_text().splitlines(keepends=True)
+        for index, line in enumerate(lines):
+            if not line.startswith("#"):
+                _, rest = line.split("\t", 1)
+                lines[index] = "1.000000\t" + rest
+        log.write_text("".join(lines))
+        check(tool, run, 0, "match")
+
+        index = next(i for i, line in enumerate(lines) if "\tread\t" in line)
+        lines[index] = lines[index].rsplit("\t", 1)[0] + "\t999\n"
+        log.write_text("".join(lines))
+        records = check(tool, run, 1, "orphan_business_rows")
+        assert any(record.get("pdu_seq") == 999 for record in records), records
+    print("PDU sequence links survive row timestamp changes and detect a wrong sequence")
+
+
 if __name__ == "__main__":
     main(*map(Path, sys.argv[1:]))
+    if linked := os.environ.get("MMS_COMPARE_LINKED"):
+        check_sequence_links(Path(sys.argv[1]), Path(linked))

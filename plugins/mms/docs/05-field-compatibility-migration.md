@@ -27,3 +27,11 @@ V1 的目标是让现有消费者可以渐进迁移，而不是一次性切换�
 ## 迁移建议
 
 新消费者优先读取规范字段。旧消费者可以继续读取 `id`、`success`、`diag`，并逐步把端点查询迁移到 `src_ip`、`dst_ip`、`src_port`、`dst_port`，把结果判断迁移到 `result`，把跨日志错误聚合迁移到 `error_code`。
+
+## 逐 PDU 日志与业务明细
+
+`mms::log_pdu` 默认关闭。在线策略可设置 `redef mms::log_pdu = T;`，离线回放可向 `testing/Scripts/replay-mms` 传入 `--log-pdu`。开启后，每个解码进入 `mms_pdu` 事件的报文写一条 `mms_pdu.log`，记录时间、连接 UID 与端点、方向、PDU 类型、服务名和可用的调用号。
+
+用 `uid` 和 `pdu_seq` 关联同一次 Zeek 回放的 PDU 与业务明细。序号在每个连接内从 1 开始。同一个 PDU 拆出的多条变量明细共享序号；组合请求与响应的明细使用生成该行的响应或错误 PDU 序号。无调用号的报文保留空值，调用号 `0` 照常记录。连接摘要仍按连接写入。
+
+关闭时，业务日志的默认列保持原样。开启时，变量访问、变量列表访问、名称列表、变量属性、变量列表属性、文件服务和错误日志追加可选的 `pdu_seq`。跨引擎回放按相同抓包中的端点、方向、服务和观察顺序关联。用 `testing/Scripts/compare-mms.py` 检查 Read 和显式变量 InformationReport 时，旧回放仍可按时间戳核对 Zeek 明细。

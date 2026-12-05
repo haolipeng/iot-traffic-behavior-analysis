@@ -3,8 +3,9 @@
 
 Emit one JSON record per paired PDU or unresolved group, with 1-based log lines.
 Repeated keys pair in observation order only when both sides have equal counts
-and a single connection identity each. A Zeek log timestamp collision is
-ambiguous because the variable log has no PDU sequence column.
+and a single connection identity each. When replay uses --log-pdu, Zeek
+business rows are linked by connection UID and PDU sequence. Older replays
+use the business log timestamp and report collisions as ambiguous.
 Exit 1 for differences or incomplete evidence, and 2 for invalid replay input.
 """
 
@@ -70,9 +71,27 @@ def eve_pdus(path, services):
     return groups, connections
 
 
-def zeek_pdus(directory, services):
+def zeek_log_rows(path):
+    fields = []
+    with path.open() as stream:
+        for line_no, line in enumerate(stream, 1):
+            line = line.rstrip("\n")
+            if line.startswith("#fields\t"):
+                fields = line.split("\t")[1:]
+            elif line and not line.startswith("#"):
+                yield line_no, dict(zip(fields, line.split("\t"), strict=True))
+
+
+def zeek_endpoints(row):
+    return (endpoint(row["id.orig_h"], row["id.orig_p"]),
+            endpoint(row["id.resp_h"], row["id.resp_p"]))
+
+
+def zeek_pdus(directory, services, sequence_mode):
     groups = defaultdict(list)
     connections = defaultdict(set)
+    connection_sequences = defaultdict(int)
+    pdu_log = zeek_log_rows(directory / "mms_pdu.log") if sequence_mode else None
     with (directory / "mms-pdus.tsv").open(newline="") as stream:
         observations = csv.DictReader(stream, delimiter="\t")
         if observations.fieldnames != PDU_COLUMNS:
@@ -84,39 +103,50 @@ def zeek_pdus(directory, services):
             service, kind = row["service"], row["pdu_type"]
             orig = endpoint(row["orig_h"], row["orig_p"])
             resp = endpoint(row["resp_h"], row["resp_p"])
-            connections[frozenset((orig, resp))].add(row["uid"])
+            uid = row["uid"]
+            connections[frozenset((orig, resp))].add(uid)
+            link = row["ts"]
+            if pdu_log is not None:
+                connection_sequences[uid] += 1
+                link = connection_sequences[uid]
+                _, logged = next(pdu_log, (None, None))
+                direction = "orig_to_resp" if row["is_orig"] == "T" else "resp_to_orig"
+                if (logged is None or
+                    (logged["uid"], int(logged["pdu_seq"]), *zeek_endpoints(logged),
+                     logged["direction"], logged["pdu_type"], logged["service"], logged["invoke_id"])
+                    != (uid, link, orig, resp, direction, kind, service, row["invoke_id"])):
+                    raise ValueError(f"mms_pdu.log disagrees with Zeek PDU observation {count}")
             if service not in services:
                 continue
             src, dst = (orig, resp) if row["is_orig"] == "T" else (resp, orig)
             invoke = None if row["invoke_id"] == "-" else int(row["invoke_id"])
-            row_key = row["uid"], orig, resp, service, kind, invoke, row["ts"]
+            row_key = uid, orig, resp, service, kind, invoke, link
             groups[src, dst, service, kind, invoke].append((count, row_key))
     counts = [line for line in (directory / "engine.log").read_text().splitlines()
               if line.startswith("mms_pdu_count=")]
     if counts != [f"mms_pdu_count={count}"]:
         raise ValueError("mms-pdus.tsv disagrees with the Zeek PDU count")
+    if pdu_log is not None and next(pdu_log, None) is not None:
+        raise ValueError("mms_pdu.log contains extra PDU rows")
+    if not sequence_mode and count and "mms::log_pdu=T" in (directory / "environment.txt").read_text():
+        raise ValueError("mms_pdu.log is missing from a replay that enabled it")
     return groups, connections
 
 
-def zeek_members(path, services):
+def zeek_members(path, services, sequence_mode):
     groups = defaultdict(list)
     if not path.exists():
         return groups
-    fields = []
-    with path.open() as stream:
-        for line_no, line in enumerate(stream, 1):
-            line = line.rstrip("\n")
-            if line.startswith("#fields\t"):
-                fields = line.split("\t")[1:]
-            elif line and not line.startswith("#"):
-                row = dict(zip(fields, line.split("\t"), strict=True))
-                service, kind = OPERATIONS.get(row["operation"], (None, None))
-                if service not in services:
-                    continue
-                orig = endpoint(row["id.orig_h"], row["id.orig_p"])
-                resp = endpoint(row["id.resp_h"], row["id.resp_p"])
-                invoke = None if row["invoke_id"] == "-" else int(row["invoke_id"])
-                groups[row["uid"], orig, resp, service, kind, invoke, row["ts"]].append((line_no, row))
+    for line_no, row in zeek_log_rows(path):
+        service, kind = OPERATIONS.get(row["operation"], (None, None))
+        if service not in services:
+            continue
+        orig, resp = zeek_endpoints(row)
+        invoke = None if row["invoke_id"] == "-" else int(row["invoke_id"])
+        link = row["ts"]
+        if sequence_mode:
+            link = None if row["pdu_seq"] == "-" else int(row["pdu_seq"])
+        groups[row["uid"], orig, resp, service, kind, invoke, link].append((line_no, row))
     return groups
 
 
@@ -174,6 +204,8 @@ def pair(eve, zeek, rows):
     seq, row_key = zeek
     record = dict(eve_lines=[eve_line], flow_id=flow_id, zeek_pdus=[seq], uid=row_key[0],
                   zeek_lines=[line for line, _ in rows])
+    if isinstance(row_key[-1], int):
+        record["pdu_seq"] = row_key[-1]
     if variables is None:
         status = "request_context_missing" if pdu["pdu_type"] == "confirmed_response" else "unsupported_projection"
         return dict(record, status=status)
@@ -204,8 +236,10 @@ def pair(eve, zeek, rows):
 def compare(run, services):
     verify_run(run)
     eve, flows = eve_pdus(run / "suricata/eve.json", services)
-    zeek, uids = zeek_pdus(run / "zeek", services)
-    rows = zeek_members(run / "zeek/mms_var_access.log", services)
+    zeek_dir = run / "zeek"
+    sequence_mode = (zeek_dir / "mms_pdu.log").exists()
+    zeek, uids = zeek_pdus(zeek_dir, services, sequence_mode)
+    rows = zeek_members(zeek_dir / "mms_var_access.log", services, sequence_mode)
     row_counts = defaultdict(int)
     for pdus in zeek.values():
         for _, row_key in pdus:
@@ -231,9 +265,10 @@ def compare(run, services):
     for row_key in rows:
         if row_key in row_counts:
             continue
-        uid, _, _, service, kind, invoke, ts = row_key
+        uid, _, _, service, kind, invoke, link = row_key
+        reference = {"pdu_seq" if sequence_mode else "ts": link}
         yield dict(status="orphan_business_rows", uid=uid, service=service, pdu_type=kind,
-                   invoke_id=invoke, ts=ts, zeek_lines=[line for line, _ in rows[row_key]])
+                   invoke_id=invoke, zeek_lines=[line for line, _ in rows[row_key]], **reference)
     if not eve and not zeek:
         yield dict(status="no_pdu_evidence", services=sorted(services))
 
