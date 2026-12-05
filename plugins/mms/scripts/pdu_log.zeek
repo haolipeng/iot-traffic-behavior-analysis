@@ -27,6 +27,7 @@ export {
         write_variable_list: string &log &optional;
         write_item_count_mismatch: bool &log &optional;
         name_list_request: string &log &optional;
+        name_list_response: string &log &optional;
     };
 
     global log_mms_pdu: event(rec: PDURecord);
@@ -105,5 +106,7 @@ event pdu_decoded(c: connection, direction: string, pdu_seq: count, ts: time,
         rec$write_results = project_write_response(metadata$write_response);
     if (metadata?$name_list_request)
         rec$name_list_request = project_name_list_request(metadata$name_list_request);
+    if (metadata?$name_list_response)
+        rec$name_list_response = to_json(metadata$name_list_response);
     Log::write(LOG_PDU, rec);
 }

@@ -49,3 +49,7 @@ Read PDU 的 `result_count` 表示保留的 AccessResult 数量。超过 256 项
 `alternate_access` 依次记录成员、下标、范围或全部元素。裁剪选择链时设置 `alternate_access_truncated`，完整且可表示时提供 `alternate_path`。只见 Write 响应时，`write_results` 仍保留逐项结果，`call_status=unmatched`，请求关联字段留空。
 
 控制写在同一 `write_items` 项内附加 `control`，同时保留线上的 `data` 结构。对象和值按位置配对，识别依据是对象名后缀与对应的结构。`action` 的取值为 `select_with_value`、`operate` 或 `cancel`。`ctlVal`、`T` 和可选的 `operTm` 保留 MMS 数据类型。`origin` 记录 `orCat` 及 UTF-8 文本 `orIdent`，无效 UTF-8 用 `orIdent_hex` 保留字节。`ctlNum` 和 `test` 记录线上值。选择和操作同时记录 `check.interlockcheck` 和 `check.synchrocheck`，取消省略 `check`。普通写和结构不完整的写请求沿用普通值投影。
+
+GetNameList 的 `name_list_request` 记录对象类、范围、域和适用的分页起点。`name_list_response` 按线序保留最多 128 个名称，重复项占据原来的位置。`identifier_count` 是保留数，`observed_identifier_count` 统计遇到首个无效标识符前的有效名称，包含因上限省略的名称。空列表记录 `identifiers: []`，缺少列表时省略该字段。`more_follows` 省略时取默认值 true，`more_follows_present` 标明线上是否携带该字段。`name_list_parse_error` 记录首个解析错误。列表截断和分页状态独立。
+
+逐 PDU 日志可记录只有请求或只有响应的 GetNameList。已识别为 MMS 的表示层上下文中，单个定长 PDV 的内部 BER 损坏时，开启逐 PDU 日志可保留响应诊断。旧 `mms_name_list.log` 仍由正常解码的配对事件产生。

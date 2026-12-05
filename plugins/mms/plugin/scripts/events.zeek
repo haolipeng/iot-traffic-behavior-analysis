@@ -16,6 +16,21 @@ export {
     ## Enable the per-PDU log and sequence numbers on its business log rows.
     const log_pdu = F &redef;
 
+    type NameListResponseProjection: record {
+        identifiers: vector of string &optional;
+        identifier_count: count;
+        observed_identifier_count: count;
+        more_follows: bool;
+        more_follows_present: bool;
+        name_list_truncated: bool;
+        name_list_truncation_reason: string &optional;
+        name_list_parse_error: string &optional;
+    };
+
+    redef record MMSpdu += {
+        name_list_response: NameListResponseProjection &optional;
+    };
+
     type ServiceMetadata: record {
         pdu_type: string;
         service: string;
@@ -31,6 +46,7 @@ export {
         write_request: Write_Request &optional;
         write_response: Write_Response &optional;
         name_list_request: GetNameList_Request &optional;
+        name_list_response: NameListResponseProjection &optional;
     };
 
     ## Identify the service selected by a decoded MMS PDU.
@@ -249,7 +265,8 @@ function service_metadata(pdu: MMSpdu): ServiceMetadata {
     if (pdu?$confirmed_ResponsePDU) {
         local response = pdu$confirmed_ResponsePDU;
         return [$pdu_type="confirmed_response", $invoke_id=response$invokeID,
-                $service=selected_service(record_fields(response$confirmedServiceResponse))];
+                $service=pdu?$name_list_response ? "get_name_list" :
+                         selected_service(record_fields(response$confirmedServiceResponse))];
     }
     if (pdu?$unconfirmed_PDU)
         return [$pdu_type="unconfirmed",

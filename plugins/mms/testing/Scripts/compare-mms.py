@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare MMS Read, ordinary Write and InformationReport in a replay-mms run.
+"""Compare MMS service projections in a replay-mms run.
 
 Emit one JSON record per paired PDU or unresolved group, with 1-based log lines.
 Repeated keys pair in observation order only when both sides have equal counts
@@ -25,6 +25,9 @@ OPERATIONS = {
     "report": ("information_report", "unconfirmed"),
 }
 PDU_COLUMNS = "seq ts uid orig_h orig_p resp_h resp_p is_orig pdu_type service invoke_id".split()
+NAME_LIST_REQUEST_FIELDS = ("object_class", "object_scope", "domain", "continue_after")
+NAME_LIST_RESPONSE_FIELDS = ("identifier_count", "more_follows", "name_list_truncated",
+                             "name_list_truncation_reason", "name_list_parse_error")
 
 
 def endpoint(address, port):
@@ -60,8 +63,9 @@ def eve_pdus(path, services):
             dst = endpoint(event["dest_ip"], event["dest_port"])
             identity = event["flow_id"]
             connections[frozenset((src, dst))].add(identity)
-            write = service == "write" and kind in ("confirmed_request", "confirmed_response")
-            if service not in services or (not write and (service, kind) not in OPERATIONS.values()):
+            service_projection = service in ("write", "get_name_list") and kind in (
+                "confirmed_request", "confirmed_response")
+            if service not in services or (not service_projection and (service, kind) not in OPERATIONS.values()):
                 continue
             variables = pdu.get("variables")
             if kind == "confirmed_request":
@@ -346,6 +350,32 @@ def compare_write(record, pdu, metadata):
                 differences=differences)
 
 
+def compare_name_list(record, pdu, metadata):
+    request = pdu["pdu_type"] == "confirmed_request"
+    field = "name_list_request" if request else "name_list_response"
+    keys = NAME_LIST_REQUEST_FIELDS if request else NAME_LIST_RESPONSE_FIELDS
+    expected = {key: pdu[key] for key in keys if key in pdu}
+    actual = zeek_json(metadata[field]) if metadata.get(field, "-") != "-" else None
+    actual_fields = actual
+    if not request:
+        if "identifiers" in pdu:
+            expected["identifiers"] = pdu["identifiers"]
+        elif pdu["identifier_count"] == 0 and "name_list_parse_error" not in pdu:
+            expected["identifiers"] = []
+        # EVE omits an empty identifiers array. With a parse error, it can only
+        # identify an absent list explicitly when it reports missing_identifier_list.
+        compare_identifiers = "identifiers" in expected or pdu.get("name_list_parse_error") == "missing_identifier_list"
+        if actual is not None:
+            compared_keys = (*keys, "identifiers") if compare_identifiers else keys
+            actual_fields = {key: actual[key] for key in compared_keys if key in actual}
+        if metadata.get("call_status", "-") != "-":
+            record["call_status"] = metadata["call_status"]
+    differences = [] if expected == actual_fields else [field]
+    status = "projection_missing" if actual is None else "member_mismatch" if differences else "match"
+    return dict(record, status=status, projection=field, expected=expected, actual=actual,
+                differences=differences)
+
+
 def pair(eve, zeek, rows, metadata):
     eve_line, flow_id, pdu, variables = eve
     seq, row_key = zeek
@@ -355,6 +385,8 @@ def pair(eve, zeek, rows, metadata):
         record["pdu_seq"] = row_key[-1]
     if pdu.get("service") == "write":
         return compare_write(record, pdu, metadata)
+    if pdu.get("service") == "get_name_list":
+        return compare_name_list(record, pdu, metadata)
     list_projection = (variables is None and pdu.get("service") == "read" and rows
                        and all("listindex" in row for _, row in rows))
     if variables is None and not list_projection:
@@ -437,7 +469,7 @@ def compare(run, services):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", type=Path, help="output directory of replay-mms")
-    parser.add_argument("--service", choices=("read", "write", "information_report"), action="append",
+    parser.add_argument("--service", choices=("read", "write", "information_report", "get_name_list"), action="append",
                         help="compare only this service (repeatable, defaults to Read and InformationReport)")
     args = parser.parse_args()
     failed = False

@@ -79,6 +79,8 @@ event observe_call(c: connection, direction: string, pdu: MMSpdu, pdu_seq: count
                 metadata$request_service = call$service;
         }
         if (pdu?$confirmed_ResponsePDU) {
+            if (pdu?$name_list_response)
+                metadata$name_list_response = pdu$name_list_response;
             local response = pdu$confirmed_ResponsePDU$confirmedServiceResponse;
             if (response?$read) {
                 local count_seen = |response$read$listOfAccessResult|;
