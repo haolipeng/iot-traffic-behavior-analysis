@@ -37,3 +37,12 @@ scripts, loaded-libraries.txt for native plugin paths and engine.log for the
 number of MMS PDUs delivered. Suricata uses an empty rule file and writes
 eve.json. Zeek writes ASCII logs. The remote scratch directory is removed
 after a successful copy; on failure the command reports its location.
+
+For read_response_two_floats.pcap, verify the archived capture and its fields:
+
+  python3 tests/replay-two-floats.py "$PWD/read-run-1"
+
+Repeat into a second fresh directory and check both. The checker prints the
+ordered objects and decoded float values. To include this case and its
+negative controls in btest, set MMS_READ_REPLAY to an absolute replay output
+directory on the btest host before running make test.
