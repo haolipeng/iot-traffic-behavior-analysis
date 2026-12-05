@@ -2,7 +2,7 @@
 # Run on the Suricata host. The Zeek checkout and binary are on the SSH host.
 set -euo pipefail
 usage() {
-    echo "Usage: replay-mms PCAP NEW_OUTPUT SURICATA_CHECKOUT SSH_HOST ZEEK_CHECKOUT [ZEEK_BINARY] [--mms-report-port PORT]" >&2
+    echo "Usage: replay-mms PCAP NEW_OUTPUT SURICATA_CHECKOUT SSH_HOST ZEEK_CHECKOUT [ZEEK_BINARY] [--mms-report-port PORT] [--log-pdu]" >&2
     exit 2
 }
 (( $# >= 5 )) || usage
@@ -19,12 +19,23 @@ if (( $# )) && [[ $1 != --* ]]; then
     shift
 fi
 report_settings=()
-if (( $# )); then
-    (( $# == 2 )) && [[ $1 == --mms-report-port && $2 =~ ^[1-9][0-9]{0,4}$ ]] && (( $2 <= 65535 )) || usage
-    protocol=app-layer.protocols.iec61850-mms
-    report_settings=(--set "$protocol.detection-ports.dp=$2" --set "$protocol.detection-ports.sp=$2"
-        --set "$protocol.log-information-report=yes" --set "$protocol.log-information-report-values=yes")
-fi
+log_pdu=F
+while (( $# )); do
+    case $1 in
+        --mms-report-port)
+            (( $# >= 2 )) && [[ $2 =~ ^[1-9][0-9]{0,4}$ ]] && (( $2 <= 65535 )) || usage
+            protocol=app-layer.protocols.iec61850-mms
+            report_settings=(--set "$protocol.detection-ports.dp=$2" --set "$protocol.detection-ports.sp=$2"
+                --set "$protocol.log-information-report=yes" --set "$protocol.log-information-report-values=yes")
+            shift 2
+            ;;
+        --log-pdu)
+            log_pdu=T
+            shift
+            ;;
+        *) usage ;;
+    esac
+done
 suri=$source_tree/src/suricata
 config=$source_tree/suricata.yaml
 umask 077
@@ -59,7 +70,7 @@ echo "Zeek working directory: $host:$remote" >&2
 scp -q -o BatchMode=yes -- "$out/input.pcap" "$host:$remote/input.pcap"
 
 # SSH passes a command string to the remote login shell. Quote each Bash argument.
-remote_cmd=$(printf '%q ' bash -s -- "$remote" "$zeek_tree" "$zeek_bin" "$(cat input.sha256)")
+remote_cmd=$(printf '%q ' bash -s -- "$remote" "$zeek_tree" "$zeek_bin" "$(cat input.sha256)" "$log_pdu")
 rc=0
 "${ssh_cmd[@]}" "$remote_cmd" <<'ZEEK_HOST' || rc=$?
 set -euo pipefail
@@ -123,6 +134,9 @@ event zeek_done() {
 }
 OBSERVER
 args=(-C -r "$work/input.pcap" local "$scripts" policy/misc/loaded-scripts "$PWD/count-pdus.zeek" LogAscii::use_json=F)
+if [[ $5 == T ]]; then
+    args+=(mms::log_pdu=T)
+fi
 {
     printf 'host=%s\nrun_dir=%s\nsource=%s\nscripts=%s\n' "$(hostname)" "$PWD" "$source_tree" "$scripts"
     git -C "$source_tree" rev-parse HEAD

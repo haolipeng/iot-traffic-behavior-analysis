@@ -7,9 +7,13 @@ module mms;
 # 文件句柄状态属于文件服务行为，不属于 invokeID 配对状态。
 redef record connection += {
     mms_file_handles: table[int] of string &optional;
+    mms_pdu_seq: count &default=0;
 };
 
 export {
+    ## Enable the per-PDU log and sequence numbers on its business log rows.
+    const log_pdu = F &redef;
+
     type ServiceMetadata: record {
         pdu_type: string;
         service: string;
@@ -18,6 +22,10 @@ export {
 
     ## Identify the service selected by a decoded MMS PDU.
     global service_metadata: function(pdu: MMSpdu): ServiceMetadata;
+
+    ## One observation for each decoded PDU when log_pdu is enabled.
+    global pdu_decoded: event(c: connection, direction: string, pdu_seq: count, ts: time,
+                              metadata: ServiceMetadata);
 
     # =====================================================================
     # 服务级事件：mms_pdu 按 PDU 类型分发后触发
@@ -174,7 +182,33 @@ function service_metadata(pdu: MMSpdu): ServiceMetadata {
     if (pdu?$unconfirmed_PDU)
         return [$pdu_type="unconfirmed",
                 $service=selected_service(record_fields(pdu$unconfirmed_PDU$unconfirmedService))];
-    return [$pdu_type="other", $service="-"];
+    if (pdu?$confirmed_ErrorPDU)
+        return [$pdu_type="confirmed_error", $service="-", $invoke_id=pdu$confirmed_ErrorPDU$invokeID];
+    if (pdu?$rejectPDU) {
+        local metadata: ServiceMetadata = [$pdu_type="reject", $service="-"];
+        if (pdu$rejectPDU?$originalInvokeID)
+            metadata$invoke_id = pdu$rejectPDU$originalInvokeID;
+        return metadata;
+    }
+    if (pdu?$cancel_RequestPDU)
+        return [$pdu_type="cancel_request", $service="-", $invoke_id=pdu$cancel_RequestPDU];
+    if (pdu?$cancel_ResponsePDU)
+        return [$pdu_type="cancel_response", $service="-", $invoke_id=pdu$cancel_ResponsePDU];
+    if (pdu?$cancel_ErrorPDU)
+        return [$pdu_type="cancel_error", $service="-", $invoke_id=pdu$cancel_ErrorPDU$originalInvokeID];
+    if (pdu?$initiate_RequestPDU)
+        return [$pdu_type="initiate_request", $service="-"];
+    if (pdu?$initiate_ResponsePDU)
+        return [$pdu_type="initiate_response", $service="-"];
+    if (pdu?$initiate_ErrorPDU)
+        return [$pdu_type="initiate_error", $service="-"];
+    if (pdu?$conclude_RequestPDU)
+        return [$pdu_type="conclude_request", $service="-"];
+    if (pdu?$conclude_ResponsePDU)
+        return [$pdu_type="conclude_response", $service="-"];
+    if (pdu?$conclude_ErrorPDU)
+        return [$pdu_type="conclude_error", $service="-"];
+    return [$pdu_type="unknown", $service="-"];
 }
 
 # =====================================================================
@@ -182,6 +216,10 @@ function service_metadata(pdu: MMSpdu): ServiceMetadata {
 # =====================================================================
 event mms::mms_pdu(c: connection, is_orig: bool, pdu: MMSpdu) {
     local direction = is_orig ? "orig_to_resp" : "resp_to_orig";
+    if (log_pdu) {
+        ++c$mms_pdu_seq;
+        event pdu_decoded(c, direction, c$mms_pdu_seq, current_event_time(), service_metadata(pdu));
+    }
 
     # Initiate 阶段（MMS 会话建立，非底层 TCP 连接）。
     if(pdu ?$ initiate_RequestPDU) {
