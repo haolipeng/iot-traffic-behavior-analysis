@@ -29,6 +29,11 @@ NAME_LIST_REQUEST_FIELDS = ("object_class", "object_scope", "domain", "continue_
 NAME_LIST_RESPONSE_FIELDS = ("identifier_count", "more_follows", "name_list_truncated",
                              "name_list_truncation_reason", "name_list_parse_error")
 VAR_ATTRIBUTES = "get_variable_access_attributes"
+VARLIST_ATTRIBUTES = "get_named_variable_list_attributes"
+ATTRIBUTE_LOGS = {
+    VAR_ATTRIBUTES: "mms_var_attributes.log",
+    VARLIST_ATTRIBUTES: "mms_varlist_attributes.log",
+}
 
 
 def endpoint(address, port):
@@ -64,7 +69,7 @@ def eve_pdus(path, services):
             dst = endpoint(event["dest_ip"], event["dest_port"])
             identity = event["flow_id"]
             connections[frozenset((src, dst))].add(identity)
-            service_projection = service in ("write", "get_name_list", VAR_ATTRIBUTES) and kind in (
+            service_projection = service in ("write", "get_name_list", *ATTRIBUTE_LOGS) and kind in (
                 "confirmed_request", "confirmed_response")
             if service not in services or (not service_projection and (service, kind) not in OPERATIONS.values()):
                 continue
@@ -148,8 +153,8 @@ def zeek_members(path, services, sequence_mode):
         return groups
     for line_no, row in zeek_log_rows(path):
         service, kind = OPERATIONS.get(row["operation"], (None, None))
-        if row["operation"] == VAR_ATTRIBUTES and row.get("pdu_type") in ("confirmed_request", "confirmed_response"):
-            service, kind = VAR_ATTRIBUTES, row["pdu_type"]
+        if row["operation"] in ATTRIBUTE_LOGS and row.get("pdu_type") in ("confirmed_request", "confirmed_response"):
+            service, kind = row["operation"], row["pdu_type"]
         if service not in services:
             continue
         orig, resp = zeek_endpoints(row)
@@ -421,6 +426,46 @@ def compare_var_attributes(record, pdu, rows, metadata):
                 projection="var_attributes", expected=expected, actual=actual, differences=differences)
 
 
+def compare_varlist_attributes(record, pdu, rows, metadata):
+    request = pdu["pdu_type"] == "confirmed_request"
+    fields = ("mms_deletable", "variable_list_truncated", "variable_list_truncation_reason",
+              "variable_count", "variables")
+    expected = pdu.get("object_name") if request else {key: pdu[key] for key in fields if key in pdu}
+    if len(rows) != 1:
+        status = "projection_missing" if not rows else "ambiguous_projection"
+        return dict(record, status=status, expected=expected)
+
+    _, row = rows[0]
+    differences = []
+    if request:
+        actual = zeek_json(row["object_name"]) if row["object_name"] != "-" else None
+        compared = actual
+        if expected and zeek_unescape(row["object_path"]).decode(errors="replace") != object_path(expected):
+            differences.append("object_path")
+    else:
+        bools = {"T": True, "F": False}
+        actual = {key: bools[row[key]] for key in ("mms_deletable", "variable_list_present",
+                                                  "variable_list_truncated") if row[key] != "-"}
+        for key, decode in (("variable_list_truncation_reason", str),
+                            ("variable_count", int), ("variables", zeek_json)):
+            if row[key] != "-":
+                actual[key] = decode(row[key])
+        compared = {key: actual[key] for key in fields if key in actual}
+        # Suricata omits both fields when it retains no named members.
+        if actual.get("variable_list_present") and actual.get("variables") == [] and "variables" not in expected:
+            expected = dict(expected, variables=[], variable_count=0)
+        if ("variable_list_present" not in actual or
+                actual["variable_list_present"] != ("variables" in actual and "variable_count" in actual)):
+            differences.append("variable_list_present")
+        if metadata.get("call_status", "-") != "-":
+            record["call_status"] = metadata["call_status"]
+        record["parse_status"] = row["parse_status"]
+    if expected != compared:
+        differences.append("varlist_attributes")
+    return dict(record, status="member_mismatch" if differences else "match",
+                projection="varlist_attributes", expected=expected, actual=actual, differences=differences)
+
+
 def pair(eve, zeek, rows, metadata):
     eve_line, flow_id, pdu, variables = eve
     seq, row_key = zeek
@@ -434,6 +479,8 @@ def pair(eve, zeek, rows, metadata):
         return compare_name_list(record, pdu, metadata)
     if pdu.get("service") == VAR_ATTRIBUTES:
         return compare_var_attributes(record, pdu, rows, metadata)
+    if pdu.get("service") == VARLIST_ATTRIBUTES:
+        return compare_varlist_attributes(record, pdu, rows, metadata)
     list_projection = (variables is None and pdu.get("service") == "read" and rows
                        and all("listindex" in row for _, row in rows))
     if variables is None and not list_projection:
@@ -479,8 +526,8 @@ def compare(run, services):
     rows = zeek_members(zeek_dir / "mms_var_access.log", services, sequence_mode)
     for key, members in zeek_members(zeek_dir / "mms_varlist_access.log", {"read"} & services, sequence_mode).items():
         rows[key].extend(members)
-    if VAR_ATTRIBUTES in services:
-        for key, members in zeek_members(zeek_dir / "mms_var_attributes.log", {VAR_ATTRIBUTES}, sequence_mode).items():
+    for service in services & ATTRIBUTE_LOGS.keys():
+        for key, members in zeek_members(zeek_dir / ATTRIBUTE_LOGS[service], {service}, sequence_mode).items():
             rows[key].extend(members)
     row_counts = defaultdict(int)
     for pdus in zeek.values():
@@ -519,7 +566,7 @@ def compare(run, services):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", type=Path, help="output directory of replay-mms")
-    parser.add_argument("--service", choices=("read", "write", "information_report", "get_name_list", VAR_ATTRIBUTES),
+    parser.add_argument("--service", choices=("read", "write", "information_report", "get_name_list", *ATTRIBUTE_LOGS),
                         action="append",
                         help="compare only this service (repeatable, defaults to Read and InformationReport)")
     args = parser.parse_args()

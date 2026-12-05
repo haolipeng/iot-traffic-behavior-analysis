@@ -57,3 +57,7 @@ GetNameList 的 `name_list_request` 记录对象类、范围、域和适用的�
 开启逐 PDU 日志时，`mms_var_attributes.log` 按 `pdu_seq` 记录 GetVariableAccessAttributes 的请求与响应。请求项记录对象作用域、域和名称。可信调用关联为响应保留同一个对象。响应记录 `mms_deletable`、`type_description` 和 JSON 类型树。树按线序保留结构成员与数组元素类型，保留成员名的缺省、数组长度及类型参数。树的上限为 16 层嵌套、每结构 128 个成员和总共 4096 个节点。
 
 类型解析失败时，`type_parse_error` 保留诊断，`parse_status=partial`，并保留已解析的 `mms_deletable`。对于源端拒绝的 primitive [1] 可选地址编码，`source_type_limit=primitive_optional_address`。关闭逐 PDU 日志时，变量属性日志继续使用原有的配对行和字段。
+
+开启逐 PDU 日志时，`mms_varlist_attributes.log` 通过 `pdu_seq` 关联 GetNamedVariableListAttributes 的请求与响应。`object_name` 保存请求列表对象，可信的调用关联将该对象带入响应行。`mms_deletable` 保存删除标记。`variables` 按线序保留命名成员及重复项，`variable_count` 表示留存数，最多 256 项。遇到第 257 个有效命名成员时记录 `variable_list_truncated=true` 和 `variable_list_truncation_reason=variable_limit`。
+
+`variable_list_present` 区分空列表和缺少列表。显式空列表记录 `variables=[]`、`variable_count=0`。缺少列表时保留响应与删除标记，两个成员字段留空，并记录 `parse_status=partial`。分段成员由 COTP 重组后交给 MMS。当采集缺少分段时，TCP 缺口可通过 `conn.log` 的 `missed_bytes` 查询，后续表示层解析错误通过 `mms_parse_status.log` 查询。

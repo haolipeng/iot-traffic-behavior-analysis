@@ -42,6 +42,18 @@ std::optional<ConfirmedResponseFields> read_confirmed_response(std::string_view 
     return ConfirmedResponseFields{*invoke_id, service};
 }
 
+std::optional<bool> inspect_varlist_without_members(std::string_view service) {
+    // The source defaults an omitted mmsDeletable to false. Accept only the
+    // missing-list form here, leaving malformed lists to the existing decoder.
+    if (service.empty())
+        return false;
+    BerField deletable;
+    if (!next_field(service, deletable) || deletable.tag != 0x80 ||
+        deletable.value.size() != 1 || !service.empty())
+        return std::nullopt;
+    return deletable.value.front() != 0;
+}
+
 IntrusivePtr<RecordVal> inspect_name_list_response(std::string_view service) {
     auto identifiers = make_intrusive<VectorVal>(id::find_type<VectorType>("string_vec"));
     bool found_list = false;
@@ -123,6 +135,7 @@ Analyzer::Analyzer(const char* name, zeek::Connection* c) : zeek::analyzer::Anal
 void Analyzer::DeliverPacket(int len, const u_char* data, bool orig, uint64_t, const IP_Hdr*, int) {
     IntrusivePtr<RecordVal> projection;
     const char* projection_field = nullptr;
+    std::optional<bool> varlist_deletable_without_members;
     uint32_t invoke_id = 0;
     if (len > 0 && data[0] == 0xa1) {
         const auto& setting = id::find("mms::log_pdu");
@@ -139,6 +152,8 @@ void Analyzer::DeliverPacket(int len, const u_char* data, bool orig, uint64_t, c
                     projection = detail::inspect_variable_attributes(response->service.value);
                     projection_field = "var_attributes_response";
                 }
+                else if (response->service.tag == 0xac)
+                    varlist_deletable_without_members = inspect_varlist_without_members(response->service.value);
             }
         }
     }
@@ -163,6 +178,10 @@ void Analyzer::DeliverPacket(int len, const u_char* data, bool orig, uint64_t, c
         if (!pdu)
             pdu = recover_confirmed_response(invoke_id);
         pdu->AsRecordVal()->AssignField(projection_field, projection);
+    }
+    else if (!pdu && varlist_deletable_without_members) {
+        pdu = recover_confirmed_response(invoke_id);
+        pdu->AsRecordVal()->AssignField("varlist_deletable_without_members", *varlist_deletable_without_members);
     }
     if (pdu)
         zeek::BifEvent::mms::enqueue_mms_pdu(this, Conn(), orig, pdu);

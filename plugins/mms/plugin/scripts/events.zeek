@@ -69,6 +69,7 @@ export {
     redef record MMSpdu += {
         name_list_response: NameListResponseProjection &optional;
         var_attributes_response: VariableAttributesProjection &optional;
+        varlist_deletable_without_members: bool &optional;
     };
 
     type ServiceMetadata: record {
@@ -91,6 +92,8 @@ export {
         var_attributes_request: GetVariableAccessAttributes_Request &optional;
         var_attributes_decoded: GetVariableAccessAttributes_Response &optional;
         varlist_response: GetNamedVariableListAttributes_Response &optional;
+        varlist_deletable_without_members: bool &optional;
+        varlist_request: ObjectName &optional;
     };
 
     ## Identify the service selected by a decoded MMS PDU.
@@ -313,6 +316,8 @@ function service_metadata(pdu: MMSpdu): ServiceMetadata {
             service = "get_name_list";
         else if (pdu?$var_attributes_response)
             service = "get_variable_access_attributes";
+        else if (pdu?$varlist_deletable_without_members)
+            service = "get_named_variable_list_attributes";
         return [$pdu_type="confirmed_response", $invoke_id=response$invokeID, $service=service];
     }
     if (pdu?$unconfirmed_PDU)

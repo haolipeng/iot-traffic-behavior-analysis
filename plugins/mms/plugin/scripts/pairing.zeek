@@ -91,6 +91,11 @@ event observe_call(c: connection, direction: string, pdu: MMSpdu, pdu_seq: count
             }
             if (log_pdu && response?$getNamedVariableListAttributes)
                 metadata$varlist_response = response$getNamedVariableListAttributes;
+            if (pdu?$varlist_deletable_without_members) {
+                metadata$varlist_deletable_without_members = pdu$varlist_deletable_without_members;
+                if (metadata$call_status == "matched" && call$choice?$getNamedVariableListAttributes)
+                    metadata$varlist_request = call$choice$getNamedVariableListAttributes;
+            }
             if (response?$read) {
                 local count_seen = |response$read$listOfAccessResult|;
                 metadata$truncated = count_seen > read_result_limit;

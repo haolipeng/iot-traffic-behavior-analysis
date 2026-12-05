@@ -34,6 +34,7 @@ export {
         mms_deletable: bool &log &optional;
         variables: string &log &optional;
         variable_count: count &log &optional;
+        variable_list_present: bool &log &optional;
         variable_list_truncated: bool &log &optional;
         variable_list_truncation_reason: string &log &optional;
     };
@@ -60,7 +61,8 @@ event zeek_init() &priority=5 {
     if (!log_pdu) {
         local filter = Log::get_filter(LOG_VARLIST_ATTR, "default");
         filter$exclude = set("pdu_seq", "pdu_type", "object_name", "mms_deletable", "variables",
-                             "variable_count", "variable_list_truncated", "variable_list_truncation_reason");
+                             "variable_count", "variable_list_present", "variable_list_truncated",
+                             "variable_list_truncation_reason");
         Log::add_filter(LOG_VARLIST_ATTR, filter);
     }
 }
@@ -127,6 +129,7 @@ function project_varlist_members(rec: VarListAttributes, response: GetNamedVaria
     rec$mms_deletable = response$mmsDeletable;
     rec$variables = "[" + join_string_vec(names, ",") + "]";
     rec$variable_count = |names|;
+    rec$variable_list_present = T;
     rec$variable_list_truncated = truncated;
     if (truncated)
         rec$variable_list_truncation_reason = "variable_limit";
@@ -159,13 +162,25 @@ event NamedVariableListAttributes(c: connection, direction: string, invokeID: in
 }
 
 event pdu_decoded(c: connection, direction: string, pdu_seq: count, ts: time, metadata: ServiceMetadata) {
-    if (!log_varlist_attributes || !metadata?$varlist_response || metadata$call_status == "matched")
+    local missing_list = metadata?$varlist_deletable_without_members;
+    if (!log_varlist_attributes || (!missing_list && (!metadata?$varlist_response || metadata$call_status == "matched")))
         return;
 
     local object: ObjectName;
+    if (metadata?$varlist_request)
+        object = metadata$varlist_request;
+    local result = missing_list ?
+                   mms_result_fields("success", "none", "listOfVariable missing", "partial", "mms_parse_error") :
+                   mms_result_fields();
     local rec = varlist_attribute_record(c, direction, metadata$invoke_id, object, pdu_seq,
-                                        "confirmed_response", mms_result_fields());
-    project_varlist_members(rec, metadata$varlist_response);
+                                        "confirmed_response", result);
+    if (missing_list) {
+        rec$mms_deletable = metadata$varlist_deletable_without_members;
+        rec$variable_list_present = F;
+        rec$variable_list_truncated = F;
+    }
+    else
+        project_varlist_members(rec, metadata$varlist_response);
     Log::write(LOG_VARLIST_ATTR, rec);
 }
 
