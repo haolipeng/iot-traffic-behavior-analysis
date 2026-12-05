@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <zeek/ID.h>
 #include <zeek/analyzer/Manager.h>
@@ -25,21 +26,43 @@ using detail::next_field;
 struct ConfirmedResponseFields {
     uint32_t invoke_id;
     BerField service;
+    size_t service_offset;
 };
 
-std::optional<ConfirmedResponseFields> read_confirmed_response(std::string_view bytes) {
+std::optional<ConfirmedResponseFields> read_confirmed_response(std::string_view bytes, bool require_complete = false) {
+    const auto* start = bytes.data();
     BerField outer;
     BerField invoke;
     BerField service;
     if (!next_field(bytes, outer) || outer.tag != 0xa1 ||
-        !next_field(outer.value, invoke) || invoke.tag != 0x02 ||
-        !next_field(outer.value, service))
+        (require_complete && !bytes.empty()) ||
+        !next_field(outer.value, invoke) || invoke.tag != 0x02)
+        return std::nullopt;
+
+    const auto* service_start = outer.value.data();
+    if (!next_field(outer.value, service))
         return std::nullopt;
 
     const auto invoke_id = detail::read_unsigned32(invoke.value);
     if (!invoke_id)
         return std::nullopt;
-    return ConfirmedResponseFields{*invoke_id, service};
+    return ConfirmedResponseFields{*invoke_id, service, static_cast<size_t>(service_start - start)};
+}
+
+std::string normalize_empty_download_response(std::string_view bytes) {
+    const auto response = read_confirmed_response(bytes, true);
+    if (!response || !response->service.value.empty())
+        return {};
+
+    const auto tag = response->service.tag;
+    if (tag != 0xba && tag != 0xbc)
+        return {};
+
+    // Some captures encode these two NULL responses with the constructed
+    // bit set. Retry ASN.1 decoding with only that service tag bit cleared.
+    std::string normalized(bytes);
+    normalized[response->service_offset] = static_cast<char>(tag & ~0x20);
+    return normalized;
 }
 
 std::optional<bool> inspect_varlist_without_members(std::string_view service) {
@@ -159,9 +182,19 @@ void Analyzer::DeliverPacket(int len, const u_char* data, bool orig, uint64_t, c
     }
 
     MMSpdu* raw = nullptr;
-    const auto decoded = ber_decode(nullptr, &asn_DEF_MMSpdu, reinterpret_cast<void**>(&raw), data, len);
+    auto decoded = ber_decode(nullptr, &asn_DEF_MMSpdu, reinterpret_cast<void**>(&raw), data, len);
     const auto free_pdu = [](MMSpdu* pdu) { asn_DEF_MMSpdu.free_struct(&asn_DEF_MMSpdu, pdu, 0); };
-    const std::unique_ptr<MMSpdu, decltype(free_pdu)> decoded_pdu(raw, free_pdu);
+    std::unique_ptr<MMSpdu, decltype(free_pdu)> decoded_pdu(raw, free_pdu);
+    if (decoded.code != RC_OK && len > 0 && data[0] == 0xa1) {
+        const auto normalized = normalize_empty_download_response(
+            {reinterpret_cast<const char*>(data), static_cast<size_t>(len)});
+        if (!normalized.empty()) {
+            raw = nullptr;
+            decoded = ber_decode(nullptr, &asn_DEF_MMSpdu, reinterpret_cast<void**>(&raw),
+                                 normalized.data(), normalized.size());
+            decoded_pdu.reset(raw);
+        }
+    }
     ValPtr pdu;
     if (decoded.code != RC_OK)
         Weird("mms_parse_error", "unable to parse packet");
