@@ -1,17 +1,30 @@
 #!/usr/bin/env bash
 # Run on the Suricata host. The Zeek checkout and binary are on the SSH host.
 set -euo pipefail
-if (( $# < 5 || $# > 6 )); then
-    echo "Usage: replay-mms PCAP NEW_OUTPUT SURICATA_CHECKOUT SSH_HOST ZEEK_CHECKOUT [ZEEK_BINARY]" >&2
+usage() {
+    echo "Usage: replay-mms PCAP NEW_OUTPUT SURICATA_CHECKOUT SSH_HOST ZEEK_CHECKOUT [ZEEK_BINARY] [--mms-report-port PORT]" >&2
     exit 2
-fi
+}
+(( $# >= 5 )) || usage
 
 pcap=$(realpath -e -- "$1")
 out=$(realpath -m -- "$2")
 source_tree=$(realpath -e -- "$3")
 host=$4
 zeek_tree=$5
-zeek_bin=${6:-/usr/local/zeek/bin/zeek}
+zeek_bin=/usr/local/zeek/bin/zeek
+shift 5
+if (( $# )) && [[ $1 != --* ]]; then
+    zeek_bin=$1
+    shift
+fi
+report_settings=()
+if (( $# )); then
+    (( $# == 2 )) && [[ $1 == --mms-report-port && $2 =~ ^[1-9][0-9]{0,4}$ ]] && (( $2 <= 65535 )) || usage
+    protocol=app-layer.protocols.iec61850-mms
+    report_settings=(--set "$protocol.detection-ports.dp=$2" --set "$protocol.detection-ports.sp=$2"
+        --set "$protocol.log-information-report=yes" --set "$protocol.log-information-report-values=yes")
+fi
 suri=$source_tree/src/suricata
 config=$source_tree/suricata.yaml
 umask 077
@@ -27,10 +40,16 @@ sha256sum < ../input.pcap > input.sha256
     sha256sum -- "$suri" "$config"
 } > environment.txt
 suri_args=(--runmode single -S /dev/null -k none -c "$config"
-    --set outputs.1.eve-log.filename=eve.json -r "$out/input.pcap" -l "$PWD")
+    --set outputs.1.eve-log.filename=eve.json "${report_settings[@]}" -r "$out/input.pcap" -l "$PWD")
 printf '%q ' "$suri" "${suri_args[@]}" >> environment.txt
 printf '\n' >> environment.txt
-"$suri" "${suri_args[@]}" > engine.log 2>&1 || { cat engine.log >&2; exit 1; }
+suri_rc=0
+"$suri" "${suri_args[@]}" > engine.log 2>&1 || suri_rc=$?
+printf '%s\n' "$suri_rc" > engine.exit
+if (( suri_rc )); then
+    cat engine.log >&2
+    exit "$suri_rc"
+fi
 [[ -s eve.json ]] || { echo "Missing Suricata EVE: $PWD/eve.json (see engine.log)" >&2; exit 1; }
 
 ssh_cmd=(ssh -o BatchMode=yes -- "$host")
@@ -56,8 +75,44 @@ sha256sum < ../input.pcap > input.sha256
 [[ -r $scripts/__load__.zeek ]] || { echo "Missing MMS log scripts: $scripts/__load__.zeek" >&2; exit 1; }
 cat > count-pdus.zeek <<'OBSERVER'
 global replay_mms_count: count = 0;
-event mms::mms_pdu(c: connection, is_orig: bool, apdu: mms::MMSpdu) { ++replay_mms_count; }
-event zeek_done() { print fmt("mms_pdu_count=%d", replay_mms_count); }
+global replay_mms_pdus: file;
+
+event zeek_init() {
+    replay_mms_pdus = open("mms-pdus.tsv");
+    enable_raw_output(replay_mms_pdus);
+    print replay_mms_pdus, "seq\tts\tuid\torig_h\torig_p\tresp_h\tresp_p\tis_orig\tpdu_type\tservice\tinvoke_id\n";
+}
+
+event mms::mms_pdu(c: connection, is_orig: bool, apdu: mms::MMSpdu) {
+    ++replay_mms_count;
+    local kind = "other";
+    local service = "-";
+    local invoke = "-";
+    if (apdu?$confirmed_RequestPDU) {
+        kind = "confirmed_request";
+        invoke = fmt("%d", apdu$confirmed_RequestPDU$invokeID);
+        if (apdu$confirmed_RequestPDU$confirmedServiceRequest?$read)
+            service = "read";
+    } else if (apdu?$confirmed_ResponsePDU) {
+        kind = "confirmed_response";
+        invoke = fmt("%d", apdu$confirmed_ResponsePDU$invokeID);
+        if (apdu$confirmed_ResponsePDU$confirmedServiceResponse?$read)
+            service = "read";
+    } else if (apdu?$unconfirmed_PDU) {
+        kind = "unconfirmed";
+        if (apdu$unconfirmed_PDU$unconfirmedService?$informationReport)
+            service = "information_report";
+    }
+    print replay_mms_pdus, fmt("%d\t%.6f\t%s\t%s\t%d\t%s\t%d\t%s\t%s\t%s\t%s\n",
+        replay_mms_count, time_to_double(network_time()), c$uid,
+        c$id$orig_h, port_to_count(c$id$orig_p), c$id$resp_h, port_to_count(c$id$resp_p),
+        is_orig, kind, service, invoke);
+}
+
+event zeek_done() {
+    close(replay_mms_pdus);
+    print fmt("mms_pdu_count=%d", replay_mms_count);
+}
 OBSERVER
 args=(-C -r "$work/input.pcap" local "$scripts" policy/misc/loaded-scripts "$PWD/count-pdus.zeek" LogAscii::use_json=F)
 {
@@ -68,7 +123,13 @@ args=(-C -r "$work/input.pcap" local "$scripts" policy/misc/loaded-scripts "$PWD
     "$zeek" -N OSS::MMS
     printf 'command='; printf '%q ' "$zeek" "${args[@]}"; printf '\n'
 } > environment.txt
-strace -f -qq -e trace=openat -o "$work/opens" "$zeek" "${args[@]}" > engine.log 2>&1 || { cat engine.log >&2; exit 1; }
+zeek_rc=0
+strace -f -qq -e trace=openat -o "$work/opens" "$zeek" "${args[@]}" > engine.log 2>&1 || zeek_rc=$?
+printf '%s\n' "$zeek_rc" > engine.exit
+if (( zeek_rc )); then
+    cat engine.log >&2
+    exit "$zeek_rc"
+fi
 # Resolved native plugin paths from successful opens; loaded_scripts.log records policy files.
 sed -nE 's/.*openat\([^,]*, "([^"]*\.(hlto|so))", [^)]*\) += [0-9]+.*/\1/p' "$work/opens" |
     sort -u > loaded-libraries.txt
