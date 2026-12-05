@@ -177,16 +177,14 @@ event zeek_init() &priority=5
 }
 
 event fileOpenResponse(c: connection, direction: string, invokeID: int, pdu: FileOpen_Response, pdu_seq: count) {
-    if(! log_file_service)
-        return;
-
-    if(! c?$mms_file_open_requests || invokeID !in c$mms_file_open_requests)
+    local choice = take_call(c, direction, invokeID, "file_open");
+    if (!log_file_service || !choice?$fileOpen)
         return;
 
     if(! c?$mms_file_handles)
         c$mms_file_handles = table();
 
-    local request = c$mms_file_open_requests[invokeID];
+    local request = choice$fileOpen;
     local file_path = fileName_to_string(request$fileName);
     local file_handle = pdu$frsmID;
     c$mms_file_handles[file_handle] = file_path;
@@ -207,13 +205,11 @@ event fileReadRequest(c: connection, direction: string, invokeID: int, pdu: File
 }
 
 event fileCloseResponse(c: connection, direction: string, invokeID: int, pdu: FileClose_Response, pdu_seq: count) {
-    if(! log_file_service)
+    local choice = take_call(c, direction, invokeID, "file_close");
+    if (!log_file_service || !choice?$fileClose)
         return;
 
-    if(! c?$mms_file_close_requests || invokeID !in c$mms_file_close_requests)
-        return;
-
-    local file_handle = c$mms_file_close_requests[invokeID];
+    local file_handle = choice$fileClose;
     local file_path = file_handle_path(c, file_handle);
     local result_fields = file_handle_result(c, file_handle);
 
@@ -263,12 +259,6 @@ event obtainFileRequest(c: connection, direction: string, invokeID: int, pdu: Ob
 }
 
 event connection_state_remove(c: connection) {
-    if(c?$mms_file_open_requests)
-        delete c$mms_file_open_requests;
-
-    if(c?$mms_file_close_requests)
-        delete c$mms_file_close_requests;
-
     if(c?$mms_file_handles)
         delete c$mms_file_handles;
 }
