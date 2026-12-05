@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare explicit-variable MMS Read and InformationReport in a replay-mms run.
+"""Compare MMS Read and InformationReport in a replay-mms run.
 
 Emit one JSON record per paired PDU or unresolved group, with 1-based log lines.
 Repeated keys pair in observation order only when both sides have equal counts
@@ -159,28 +159,33 @@ def object_path(variable):
 
 
 def expected_members(pdu, variables):
-    expected = [{"object": object_path(var)} for var in variables]
+    expected = [{"object": object_path(var), "object_kind": "variable"} for var in variables or []]
     if pdu["pdu_type"] == "confirmed_request":
-        return expected
+        return expected if variables is not None else [{"object_kind": "variable_list", "list_index": 0}]
     results = pdu["results"]
+    if variables is None:
+        expected = [{"object_kind": "variable_list", "list_index": index} for index in range(len(results))]
     if pdu.get("truncated") or pdu["result_count"] != len(results) or len(results) != len(expected):
         raise ValueError("truncated results or source result count differs from object count")
     for member, result in zip(expected, results):
         if not result["success"]:
-            raise ValueError("AccessResult error comparison is outside this projection")
+            member.update(type="access-error", value=result["error"]["name"].replace("_", "-"))
+            continue
         data = result["data"]
-        if data["type"] not in ("floating-point", "integer", "boolean"):
+        if data["type"] not in ("floating-point", "integer", "unsigned", "boolean", "visible-string", "mms-string"):
             raise ValueError(f"unsupported AccessResult type {data['type']}")
         member.update(type=data["type"], value=data["value"])
     return expected
 
 
 def actual_member(row, expected):
-    actual = {"object": row["object_path"]}
+    actual = {"object": row["object_path"], "object_kind": "variable"}
+    if "listindex" in row:
+        actual.update(object_kind="variable_list", list_index=int(row["listindex"]))
     if "type" not in expected:
         return actual
     if row["success"] != "T":
-        return dict(actual, type="access-error", value=row["error_code"])
+        return dict(actual, type="access-error", value=row["error_code"].replace("_", "-"))
     data = json.loads(row["value"])
     kind = data["type"].replace("_", "-")
     value = data["value"]
@@ -192,7 +197,7 @@ def actual_member(row, expected):
             if not raw or (raw[0], len(raw)) not in formats:
                 raise ValueError(f"invalid MMS float {value!r}")
             value = struct.unpack(formats[raw[0], len(raw)], raw[1:])[0]
-        elif kind == "integer":
+        elif kind in ("integer", "unsigned"):
             value = int(value)
         elif kind == "boolean":
             value = {"T": True, "F": False}[value]
@@ -206,7 +211,9 @@ def pair(eve, zeek, rows):
                   zeek_lines=[line for line, _ in rows])
     if isinstance(row_key[-1], int):
         record["pdu_seq"] = row_key[-1]
-    if variables is None:
+    list_projection = (variables is None and pdu.get("service") == "read" and rows
+                       and all("listindex" in row for _, row in rows))
+    if variables is None and not list_projection:
         status = "request_context_missing" if pdu["pdu_type"] == "confirmed_response" else "unsupported_projection"
         return dict(record, status=status)
     try:
@@ -230,6 +237,9 @@ def pair(eve, zeek, rows):
     status = "match"
     if differences:
         status = "business_log_missing" if not rows else "member_mismatch"
+    elif list_projection:
+        # The source currently omits the named-list reference in Read EVE.
+        status = "source_list_name_not_logged"
     return dict(record, status=status, differences=sorted(differences), members=members)
 
 
@@ -240,6 +250,8 @@ def compare(run, services):
     sequence_mode = (zeek_dir / "mms_pdu.log").exists()
     zeek, uids = zeek_pdus(zeek_dir, services, sequence_mode)
     rows = zeek_members(zeek_dir / "mms_var_access.log", services, sequence_mode)
+    for key, members in zeek_members(zeek_dir / "mms_varlist_access.log", {"read"} & services, sequence_mode).items():
+        rows[key].extend(members)
     row_counts = defaultdict(int)
     for pdus in zeek.values():
         for _, row_key in pdus:

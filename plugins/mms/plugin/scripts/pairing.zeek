@@ -127,11 +127,9 @@ event readResponse(c: connection, direction: string, invokeID: int, pdu: Read_Re
     if (!pdu?$variableAccessSpecificatn && !choice?$read)
         return;
 
-    local vas = choice?$read && !choice$read$specificationWithResult
-        ? choice$read$variableAccessSpecificatn
-        : pdu?$variableAccessSpecificatn
-            ? pdu$variableAccessSpecificatn
-            : choice$read$variableAccessSpecificatn;
+    local vas = pdu?$variableAccessSpecificatn
+        ? pdu$variableAccessSpecificatn
+        : choice$read$variableAccessSpecificatn;
     local name: ObjectName;
 
     for(i in pdu$listOfAccessResult) {
