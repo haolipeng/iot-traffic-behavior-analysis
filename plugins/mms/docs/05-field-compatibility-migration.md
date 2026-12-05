@@ -43,3 +43,7 @@ Read 和 Write 响应记录 `result_count`。缺少可信请求的 Write 响应�
 开启逐 PDU 日志时，Read 响应按线上变量说明优先确定对象，省略变量说明时使用已关联请求。Read 明细的数组和结构按线序保留，限制为每个值最多 4096 个节点，并记录树内的 `truncated`。目标端从记录中得到标签 15 的 OID 组件，比对器用其规范 BER 编码核对源端保留的字节。
 
 Read PDU 的 `result_count` 表示保留的 AccessResult 数量。超过 256 项时，顶层 `truncated` 为真，`truncation_reason` 为 `access_result_limit`。此时 `original_count` 沿用 Suricata Read 提前停止时的计数口径，值为 256。值树截断与 AccessResult 列表截断各有独立状态。
+
+开启逐 PDU 日志时，普通 Write 的 `write_items` 和 `write_results` 以 JSON 保存线上顺序，分别最多保留 64 项。请求项可以只有对象或只有值，数量不一致时记录 `write_item_count_mismatch`。单项的对象和值可带规范表示，无法规范化的值保留类型并写 `parse_status=unsupported`。命名列表另记 `write_variable_list`，变量列表明细用 `listindex` 记录各项位置。
+
+`alternate_access` 依次记录成员、下标、范围或全部元素。裁剪选择链时设置 `alternate_access_truncated`，完整且可表示时提供 `alternate_path`。只见 Write 响应时，`write_results` 仍保留逐项结果，`call_status=unmatched`，请求关联字段留空。

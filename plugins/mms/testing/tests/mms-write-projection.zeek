@@ -2,6 +2,7 @@
 # @TEST-EXEC: zeek-cut invoke_id write_variable_list write_item_count_mismatch write_items < mms_pdu.log > writes
 # @TEST-EXEC: python3 -c 'import json; a,b,c,d=[line.rstrip("\n").split("\t") for line in open("writes")]; item=json.loads(a[3])[0]; assert item["alternate_path"]=="part[1][2..4]"; assert item["alternate_access"]==[{"kind":"component","name":"part"},{"kind":"index","value":1},{"kind":"index_range","low":2,"count":2}]; assert item["value_canonical"]=="integer:7"; lst=json.loads(b[3]); assert b[1:3]==["vmd:list","T"]; assert len(lst)==2 and lst[0]["object"]=="vmd:list" and "object" not in lst[1]; items=json.loads(c[3]); assert c[2]=="T" and len(items)==2 and "data" not in items[1]; capped=json.loads(d[3])[0]; assert len(capped["alternate_access"])==64 and capped["alternate_access_truncated"] and "alternate_path" not in capped'
 # @TEST-EXEC: zeek-cut invoke_id operation < mms_var_access.log | awk '$1==3 {n++} END {exit n!=1}'
+# @TEST-EXEC: zeek-cut invoke_id operation object_path listindex < mms_varlist_access.log | awk '$1==2 && $2=="write_request" {if ($3!="vmd:list" || $4!=seen++) exit 1} END {if (seen!=2) exit 1}'
 
 module mms;
 

@@ -188,15 +188,17 @@ event writeRequest(c: connection, direction: string, invokeID: int, pdu: Write_R
         }
     }
 
-    if(pdu$variableAccessSpecificatn?$variableListName && 0 in pdu$listOfData)
-        event VariableListWriteRequest(
-            c,
-            direction,
-            invokeID,
-            pdu$variableAccessSpecificatn$variableListName,
-            pdu$listOfData[0],
-            pdu_seq
-        );
+    if (pdu$variableAccessSpecificatn?$variableListName) {
+        local listname = pdu$variableAccessSpecificatn$variableListName;
+        if (log_pdu) {
+            for (i in pdu$listOfData) {
+                if (i >= write_item_limit)
+                    break;
+                event VariableListWriteRequest(c, direction, invokeID, listname, pdu$listOfData[i], pdu_seq, i);
+            }
+        } else if (0 in pdu$listOfData)
+            event VariableListWriteRequest(c, direction, invokeID, listname, pdu$listOfData[0], pdu_seq);
+    }
 }
 
 # 将 Write_Response PDU 映射为一个或多个写响应或写错误事件。

@@ -2,8 +2,6 @@
 
 module mms;
 
-const write_item_limit: count = 64;
-
 type WriteProjection: record {
     items: string;
     variable_list: string &optional;

@@ -113,18 +113,18 @@ function data_access_error_code(error: DataAccessError): string {
     return "unknown_error";
 }
 
-type ReadDataBudget: record {
+type DataTreeBudget: record {
     remaining: count &default=4096;
     truncated: count &default=0;
 };
 
-function read_data_node(data: Data, budget: ReadDataBudget, depth: count): string {
+function read_data_node(data: Data, budget: DataTreeBudget, depth: count): string {
     --budget$remaining;
     if (data?$array || data?$structure) {
         local children = data?$array ? data$array : data$structure;
         local fields: vector of string;
         local truncated_before = budget$truncated;
-        # Suricata enters the root Read Data element at BER depth 4.
+        # Suricata enters the root Read and Write Data elements at BER depth 4.
         if (depth > 12)
             ++budget$truncated;
         else {
@@ -153,8 +153,12 @@ function read_data_node(data: Data, budget: ReadDataBudget, depth: count): strin
 }
 
 function bounded_data_to_string(data: Data): string {
-    local budget: ReadDataBudget;
+    local budget: DataTreeBudget;
     return read_data_node(data, budget, 0);
+}
+
+function write_data_to_string(data: Data): string {
+    return log_pdu ? bounded_data_to_string(data) : data_to_string(data);
 }
 
 function create_variable_stream(id: Log::ID, stream: Log::Stream) {
@@ -249,7 +253,7 @@ event VariableWriteRequest(c: connection, direction: string, invokeID: int, name
         $result=common_fields$result,
         $error_code=common_fields$error_code,
         $is_high_risk_operation=mms_is_high_risk_operation("write_request"),
-        $value=data_to_string(data),
+        $value=write_data_to_string(data),
         $success=common_fields$success,
         $invoke_id=common_fields$invoke_id
     ];
@@ -276,7 +280,7 @@ event VariableWriteResponse(c: connection, direction: string, invokeID: int, nam
         $result=common_fields$result,
         $error_code=common_fields$error_code,
         $is_high_risk_operation=mms_is_high_risk_operation("write"),
-        $value=data_to_string(data),
+        $value=write_data_to_string(data),
         $success=common_fields$success,
         $invoke_id=common_fields$invoke_id
     ];
@@ -375,7 +379,7 @@ event VariableWriteResponseError(c: connection, direction: string, invokeID: int
         $result=common_fields$result,
         $error_code=common_fields$error_code,
         $is_high_risk_operation=mms_is_high_risk_operation("write"),
-        $value=data_to_string(data),
+        $value=write_data_to_string(data),
         $success=common_fields$success,
         $diag=common_fields$diag,
         $invoke_id=common_fields$invoke_id
@@ -409,7 +413,7 @@ event VariableWriteConfirmedError(c: connection, direction: string, invokeID: in
         $result=common_fields$result,
         $error_code=common_fields$error_code,
         $is_high_risk_operation=mms_is_high_risk_operation("write"),
-        $value=data_to_string(data),
+        $value=write_data_to_string(data),
         $success=common_fields$success,
         $diag=common_fields$diag,
         $invoke_id=common_fields$invoke_id
@@ -549,7 +553,7 @@ event VariableListReadConfirmedError(c: connection, direction: string, invokeID:
     Log::write(LOG_VARLIST_ACCESS, rec);
 }
 
-event VariableListWriteRequest(c: connection, direction: string, invokeID: int, listname: ObjectName, data: Data, pdu_seq: count) {
+event VariableListWriteRequest(c: connection, direction: string, invokeID: int, listname: ObjectName, data: Data, pdu_seq: count, listindex: count) {
     if(!log_var_access) return;
 
     local common_fields = mms_log_common_fields(c, direction, invokeID, mms_result_fields());
@@ -563,8 +567,8 @@ event VariableListWriteRequest(c: connection, direction: string, invokeID: int, 
         $result=common_fields$result,
         $error_code=common_fields$error_code,
         $is_high_risk_operation=mms_is_high_risk_operation("write_request"),
-        $listindex=0,
-        $value=data_to_string(data),
+        $listindex=listindex,
+        $value=write_data_to_string(data),
         $success=common_fields$success,
         $invoke_id=common_fields$invoke_id
     ];
@@ -592,7 +596,7 @@ event VariableListWriteResponse(c: connection, direction: string, invokeID: int,
         $error_code=common_fields$error_code,
         $is_high_risk_operation=mms_is_high_risk_operation("write"),
         $listindex=listindex,
-        $value=data_to_string(data),
+        $value=write_data_to_string(data),
         $success=common_fields$success,
         $invoke_id=common_fields$invoke_id
     ];
@@ -626,7 +630,7 @@ event VariableListWriteResponseError(c: connection, direction: string, invokeID:
         $error_code=common_fields$error_code,
         $is_high_risk_operation=mms_is_high_risk_operation("write"),
         $listindex=listindex,
-        $value=data_to_string(data),
+        $value=write_data_to_string(data),
         $success=common_fields$success,
         $diag=common_fields$diag,
         $invoke_id=common_fields$invoke_id
@@ -661,7 +665,7 @@ event VariableListWriteConfirmedError(c: connection, direction: string, invokeID
         $error_code=common_fields$error_code,
         $is_high_risk_operation=mms_is_high_risk_operation("write"),
         $listindex=listindex,
-        $value=data_to_string(data),
+        $value=write_data_to_string(data),
         $success=common_fields$success,
         $diag=common_fields$diag,
         $invoke_id=common_fields$invoke_id

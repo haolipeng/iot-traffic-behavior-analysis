@@ -4,6 +4,8 @@
 
 module mms;
 
+const write_item_limit: count = 64;
+
 # 文件句柄状态属于文件服务行为，不属于 invokeID 配对状态。
 redef record connection += {
     mms_file_handles: table[int] of string &optional;
@@ -134,7 +136,9 @@ export {
 
     global VariableWriteRequest: event(c: connection, direction: string, invokeID: int, name: ObjectName, data: Data, pdu_seq: count &default=0);
     global VariableWriteRequest: event(c: connection, direction: string, invokeID: int, name: ObjectName, data: Data);
-    global VariableListWriteRequest: event(c: connection, direction: string, invokeID: int, listname: ObjectName, data: Data, pdu_seq: count &default=0);
+    global VariableListWriteRequest: event(c: connection, direction: string, invokeID: int, listname: ObjectName,
+                                          data: Data, pdu_seq: count &default=0, listindex: count &default=0);
+    global VariableListWriteRequest: event(c: connection, direction: string, invokeID: int, listname: ObjectName, data: Data, pdu_seq: count);
     global VariableListWriteRequest: event(c: connection, direction: string, invokeID: int, listname: ObjectName, data: Data);
     global VariableWriteResponse: event(c: connection, direction: string, invokeID: int, name: ObjectName, data: Data, pdu_seq: count &default=0);
     global VariableWriteResponse: event(c: connection, direction: string, invokeID: int, name: ObjectName, data: Data);

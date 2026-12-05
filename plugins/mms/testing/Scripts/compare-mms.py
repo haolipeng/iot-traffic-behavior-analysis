@@ -14,6 +14,7 @@ import csv
 import hashlib
 import ipaddress
 import json
+import re
 import struct
 from collections import defaultdict
 from pathlib import Path
@@ -285,12 +286,20 @@ def comparable_canonical(value):
     return value
 
 
+def zeek_json(value):
+    # Undo the ASCII writer's byte escaping before decoding the embedded JSON.
+    unescaped = re.sub(rb"\\x([0-9a-fA-F]{2})", lambda m: bytes.fromhex(m[1].decode()), value.encode())
+    return json.loads(unescaped)
+
+
 def compare_write(record, pdu, metadata):
     if pdu["pdu_type"] == "confirmed_response":
         field = "write_results"
         expected = pdu.get(field, [])
-        actual = json.loads(metadata.get(field, "-")) if metadata.get(field, "-") != "-" else None
+        actual = zeek_json(metadata[field]) if metadata.get(field, "-") != "-" else None
         differences = [] if expected == actual else [field]
+        if metadata.get("call_status", "-") != "-":
+            record["call_status"] = metadata["call_status"]
     else:
         field = "write_items"
         expected = []
@@ -314,7 +323,7 @@ def compare_write(record, pdu, metadata):
                     result["parse_status"] = data["parse_status"]
             expected.append(result)
 
-        actual = json.loads(metadata.get(field, "-")) if metadata.get(field, "-") != "-" else None
+        actual = zeek_json(metadata[field]) if metadata.get(field, "-") != "-" else None
         for item in actual or []:
             if "data" in item:
                 item["data"] = zeek_data(item["data"])
