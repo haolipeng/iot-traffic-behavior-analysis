@@ -10,6 +10,14 @@ redef record connection += {
 };
 
 export {
+    type ServiceMetadata: record {
+        pdu_type: string;
+        service: string;
+        invoke_id: int &optional;
+    };
+
+    ## Identify the service selected by a decoded MMS PDU.
+    global service_metadata: function(pdu: MMSpdu): ServiceMetadata;
 
     # =====================================================================
     # 服务级事件：mms_pdu 按 PDU 类型分发后触发
@@ -92,6 +100,81 @@ export {
 
     global NamedVariableListAttributes: event(c: connection, direction: string, invokeID: int, request: GetNamedVariableListAttributes_Request, response: GetNamedVariableListAttributes_Response);
     global NamedVariableListAttributesError: event(c: connection, direction: string, invokeID: int, request: GetNamedVariableListAttributes_Request, response: Confirmed_ErrorPDU);
+}
+
+# CHOICE field names differ from the names reported by Suricata. Use one
+# mapping in both confirmed directions, including the response spelling of
+# requestDomainDownload in the generated record.
+const service_names: table[string] of string = {
+    ["status"] = "status",
+    ["getNameList"] = "get_name_list",
+    ["identify"] = "identify",
+    ["_rename"] = "rename",
+    ["read"] = "read",
+    ["write"] = "write",
+    ["getVariableAccessAttributes"] = "get_variable_access_attributes",
+    ["defineNamedVariableList"] = "define_named_variable_list",
+    ["getNamedVariableListAttributes"] = "get_named_variable_list_attributes",
+    ["deleteNamedVariableList"] = "delete_named_variable_list",
+    ["takeControl"] = "take_control",
+    ["relinquishControl"] = "relinquish_control",
+    ["initiateDownloadSequence"] = "initiate_download_sequence",
+    ["downloadSegment"] = "download_segment",
+    ["terminateDownloadSequence"] = "terminate_download_sequence",
+    ["initiateUploadSequence"] = "initiate_upload_sequence",
+    ["uploadSegment"] = "upload_segment",
+    ["terminateUploadSequence"] = "terminate_upload_sequence",
+    ["requestDomainDownload"] = "request_domain_download",
+    ["requestDomainDownLoad"] = "request_domain_download",
+    ["requestDomainUpload"] = "request_domain_upload",
+    ["loadDomainContent"] = "load_domain_content",
+    ["storeDomainContent"] = "store_domain_content",
+    ["deleteDomain"] = "delete_domain",
+    ["getDomainAttributes"] = "get_domain_attributes",
+    ["createProgramInvocation"] = "create_program_invocation",
+    ["deleteProgramInvocation"] = "delete_program_invocation",
+    ["start"] = "start",
+    ["stop"] = "stop",
+    ["resume"] = "resume",
+    ["reset"] = "reset",
+    ["kill"] = "kill",
+    ["getProgramInvocationAttributes"] = "get_program_invocation_attributes",
+    ["obtainFile"] = "obtain_file",
+    ["getAlarmSummary"] = "get_alarm_summary",
+    ["getCapabilityList"] = "get_capability_list",
+    ["fileOpen"] = "file_open",
+    ["fileRead"] = "file_read",
+    ["fileClose"] = "file_close",
+    ["fileRename"] = "file_rename",
+    ["fileDelete"] = "file_delete",
+    ["fileDirectory"] = "file_directory",
+    ["informationReport"] = "information_report",
+    ["unsolicitedStatus"] = "unsolicited_status",
+    ["eventNotification"] = "event_notification"
+} &default="unknown";
+
+function selected_service(fields: record_field_table): string {
+    for (field in fields)
+        if (fields[field]?$value)
+            return service_names[field];
+    return "unknown";
+}
+
+function service_metadata(pdu: MMSpdu): ServiceMetadata {
+    if (pdu?$confirmed_RequestPDU) {
+        local request = pdu$confirmed_RequestPDU;
+        return [$pdu_type="confirmed_request", $invoke_id=request$invokeID,
+                $service=selected_service(record_fields(request$confirmedServiceRequest))];
+    }
+    if (pdu?$confirmed_ResponsePDU) {
+        local response = pdu$confirmed_ResponsePDU;
+        return [$pdu_type="confirmed_response", $invoke_id=response$invokeID,
+                $service=selected_service(record_fields(response$confirmedServiceResponse))];
+    }
+    if (pdu?$unconfirmed_PDU)
+        return [$pdu_type="unconfirmed",
+                $service=selected_service(record_fields(pdu$unconfirmed_PDU$unconfirmedService))];
+    return [$pdu_type="other", $service="-"];
 }
 
 # =====================================================================

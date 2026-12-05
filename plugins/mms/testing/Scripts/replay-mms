@@ -85,6 +85,13 @@ event zeek_init() {
 
 event mms::mms_pdu(c: connection, is_orig: bool, apdu: mms::MMSpdu) {
     ++replay_mms_count;
+@ifdef ( mms::service_metadata )
+    local metadata = mms::service_metadata(apdu);
+    local kind = metadata$pdu_type;
+    local service = metadata$service;
+    local invoke = metadata?$invoke_id ? fmt("%d", metadata$invoke_id) : "-";
+@else
+    # Keep Read/InformationReport replay usable against existing installations.
     local kind = "other";
     local service = "-";
     local invoke = "-";
@@ -103,6 +110,7 @@ event mms::mms_pdu(c: connection, is_orig: bool, apdu: mms::MMSpdu) {
         if (apdu$unconfirmed_PDU$unconfirmedService?$informationReport)
             service = "information_report";
     }
+@endif
     print replay_mms_pdus, fmt("%d\t%.6f\t%s\t%s\t%d\t%s\t%d\t%s\t%s\t%s\t%s\n",
         replay_mms_count, time_to_double(network_time()), c$uid,
         c$id$orig_h, port_to_count(c$id$orig_p), c$id$resp_h, port_to_count(c$id$resp_p),
