@@ -124,13 +124,17 @@ function read_data_node(data: Data, budget: ReadDataBudget, depth: count): strin
         local children = data?$array ? data$array : data$structure;
         local fields: vector of string;
         local truncated_before = budget$truncated;
-        for (i in children) {
-            # Suricata enters the root Read Data element at BER depth 4.
-            if (depth > 12 || budget$remaining == 0) {
-                ++budget$truncated;
-                break;
+        # Suricata enters the root Read Data element at BER depth 4.
+        if (depth > 12)
+            ++budget$truncated;
+        else {
+            for (i in children) {
+                if (budget$remaining == 0) {
+                    ++budget$truncated;
+                    break;
+                }
+                fields[|fields|] = read_data_node(children[i], budget, depth + 1);
             }
-            fields[|fields|] = read_data_node(children[i], budget, depth + 1);
         }
         local kind = data?$array ? "array" : "structure";
         local key = data?$array ? "values" : "fields";

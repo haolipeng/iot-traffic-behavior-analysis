@@ -6,8 +6,10 @@
 import json
 import os
 import runpy
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -44,6 +46,30 @@ def check_times(tool):
     }
 
 
+def check_result_metadata(tool, run):
+    response, = checked_responses(tool, run)
+    assert response["result_metadata"]["actual"] == {
+        "result_count": 1, "truncated": False, "original_count": None, "truncation_reason": None,
+    }, response
+
+    with tempfile.TemporaryDirectory() as tmp:
+        altered = Path(tmp) / "run"
+        shutil.copytree(run, altered)
+        log = altered / "zeek/mms_pdu.log"
+        lines = log.read_text().splitlines(keepends=True)
+        fields = next(line.strip().split("\t")[1:] for line in lines if line.startswith("#fields\t"))
+        idx = next(i for i, line in enumerate(lines) if "\tconfirmed_response\tread\t" in line)
+        row = lines[idx].rstrip("\n").split("\t")
+        row[fields.index("truncated")] = "T"
+        lines[idx] = "\t".join(row) + "\n"
+        log.write_text("".join(lines))
+        result = subprocess.run([sys.executable, str(tool), str(altered), "--service", "read"],
+                                capture_output=True, text=True)
+        assert result.returncode == 1, (result.stdout, result.stderr)
+        assert any("truncated" in r["differences"] for line in result.stdout.splitlines()
+                   if (r := json.loads(line))["pdu_type"] == "confirmed_response")
+
+
 if __name__ == "__main__":
     tool, optional, failure = map(Path, sys.argv[1:])
     check(tool, optional, "visible-string", "201507221626")
@@ -56,3 +82,6 @@ if __name__ == "__main__":
         check_tree(tool, directory, "mms-data-read-budget-array", "array", [4095, 4095], [False, True])
         check_tree(tool, directory, "mms-data-read-depth-propagation", "structure", [2], [True])
         print("Read structure, array, unknown child and depth budget match")
+    if limits := os.environ.get("MMS_READ_COUNTS"):
+        check_result_metadata(tool, Path(limits))
+        print("Read AccessResult metadata matches and detects an altered truncation flag")

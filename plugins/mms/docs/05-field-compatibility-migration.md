@@ -38,4 +38,8 @@ V1 的目标是让现有消费者可以渐进迁移，而不是一次性切换�
 
 Confirmed 响应和独立错误在 `mms_pdu.log` 中记录 `call_status`。可信的反向请求带来 `matched`、`request_pdu_seq` 和可识别时的 `request_service`。只见响应时记为 `unmatched`，同方向同时存在多个同号请求时记为 `ambiguous`。这两种状态的请求关联字段留空。独立错误的线上 `service` 留空，其关联服务单独写入 `request_service`。
 
-Read 和 Write 响应记录线上 `result_count`。缺少可信请求的 Write 响应仍在 `result_statuses` 中按顺序保留成功状态或访问错误，变量明细只能在已有对象来源时写入。
+Read 和 Write 响应记录 `result_count`。缺少可信请求的 Write 响应仍在 `result_statuses` 中按顺序保留成功状态或访问错误，变量明细只能在已有对象来源时写入。
+
+开启逐 PDU 日志时，Read 响应按线上变量说明优先确定对象，省略变量说明时使用已关联请求。Read 明细的数组和结构按线序保留，限制为每个值最多 4096 个节点，并记录树内的 `truncated`。目标端从记录中得到标签 15 的 OID 组件，比对器用其规范 BER 编码核对源端保留的字节。
+
+Read PDU 的 `result_count` 表示保留的 AccessResult 数量。超过 256 项时，顶层 `truncated` 为真，`truncation_reason` 为 `access_result_limit`。此时 `original_count` 沿用 Suricata Read 提前停止时的计数口径，值为 256。值树截断与 AccessResult 列表截断各有独立状态。

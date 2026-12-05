@@ -2,6 +2,8 @@ module mms;
 
 @load ./pairing_state
 
+const read_result_limit: count = 256;
+
 # 缓存按连接、请求方向和 invokeID 隔离。重叠使用同号时，相关
 # 终结报文都不能信任缓存的业务字段，直至该号的未完成调用耗尽。
 function remember_call(c: connection, direction: string, invokeID: int, service: string,
@@ -70,8 +72,16 @@ event observe_call(c: connection, direction: string, pdu: MMSpdu, pdu_seq: count
         }
         if (pdu?$confirmed_ResponsePDU) {
             local response = pdu$confirmed_ResponsePDU$confirmedServiceResponse;
-            if (response?$read)
-                metadata$result_count = |response$read$listOfAccessResult|;
+            if (response?$read) {
+                local count_seen = |response$read$listOfAccessResult|;
+                metadata$truncated = count_seen > read_result_limit;
+                metadata$result_count = metadata$truncated ? read_result_limit : count_seen;
+                if (metadata$truncated) {
+                    # Suricata Read stops at the limit without counting the remainder.
+                    metadata$original_count = read_result_limit;
+                    metadata$truncation_reason = "access_result_limit";
+                }
+            }
             else if (response?$write) {
                 metadata$result_count = |response$write|;
                 if (metadata$call_status != "matched") {
@@ -133,6 +143,8 @@ event readResponse(c: connection, direction: string, invokeID: int, pdu: Read_Re
     local name: ObjectName;
 
     for(i in pdu$listOfAccessResult) {
+        if (log_pdu && i >= read_result_limit)
+            break;
         if(vas?$listOfVariable) {
             if (i !in vas$listOfVariable)
                 next;

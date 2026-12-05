@@ -91,6 +91,7 @@ def zeek_pdus(directory, services, sequence_mode):
     groups = defaultdict(list)
     connections = defaultdict(set)
     connection_sequences = defaultdict(int)
+    pdu_metadata = {}
     pdu_log = zeek_log_rows(directory / "mms_pdu.log") if sequence_mode else None
     with (directory / "mms-pdus.tsv").open(newline="") as stream:
         observations = csv.DictReader(stream, delimiter="\t")
@@ -116,6 +117,7 @@ def zeek_pdus(directory, services, sequence_mode):
                      logged["direction"], logged["pdu_type"], logged["service"], logged["invoke_id"])
                     != (uid, link, orig, resp, direction, kind, service, row["invoke_id"])):
                     raise ValueError(f"mms_pdu.log disagrees with Zeek PDU observation {count}")
+                pdu_metadata[count] = logged
             if service not in services:
                 continue
             src, dst = (orig, resp) if row["is_orig"] == "T" else (resp, orig)
@@ -130,7 +132,7 @@ def zeek_pdus(directory, services, sequence_mode):
         raise ValueError("mms_pdu.log contains extra PDU rows")
     if not sequence_mode and count and "mms::log_pdu=T" in (directory / "environment.txt").read_text():
         raise ValueError("mms_pdu.log is missing from a replay that enabled it")
-    return groups, connections
+    return groups, connections, pdu_metadata
 
 
 def zeek_members(path, services, sequence_mode):
@@ -234,8 +236,10 @@ def expected_members(pdu, variables):
     results = pdu["results"]
     if variables is None:
         expected = [{"object_kind": "variable_list", "list_index": index} for index in range(len(results))]
-    if pdu.get("truncated") or pdu["result_count"] != len(results) or len(results) != len(expected):
-        raise ValueError("truncated results or source result count differs from object count")
+    elif pdu.get("truncated"):
+        expected = expected[:len(results)]
+    if pdu["result_count"] != len(results) or len(results) != len(expected):
+        raise ValueError("source result count differs from object count")
     for member, result in zip(expected, results):
         if not result["success"]:
             member.update(type="access-error", value=result["error"]["name"].replace("_", "-"))
@@ -258,7 +262,23 @@ def actual_member(row, expected):
     return dict(actual, **zeek_data(data)) if kind == expected["type"] else dict(actual, type=kind, value=data)
 
 
-def pair(eve, zeek, rows):
+def compare_result_metadata(source, target):
+    conversions = {"result_count": int, "truncated": {"T": True, "F": False}.__getitem__,
+                   "original_count": int, "truncation_reason": str}
+    expected = {}
+    actual = {}
+    for field, convert in conversions.items():
+        if field not in target and not source.get("truncated"):
+            continue
+        expected[field] = source.get(field)
+        value = target.get(field, "-")
+        actual[field] = None if value == "-" else convert(value)
+    return dict(expected=expected, actual=actual), {
+        field for field in expected if expected[field] != actual[field]
+    }
+
+
+def pair(eve, zeek, rows, metadata):
     eve_line, flow_id, pdu, variables = eve
     seq, row_key = zeek
     record = dict(eve_lines=[eve_line], flow_id=flow_id, zeek_pdus=[seq], uid=row_key[0],
@@ -275,6 +295,10 @@ def pair(eve, zeek, rows):
     except (KeyError, ValueError) as error:
         return dict(record, status="unsupported_projection", detail=str(error))
     differences = set()
+    if pdu.get("service") == "read" and pdu["pdu_type"] == "confirmed_response":
+        details, differences = compare_result_metadata(pdu, metadata)
+        if details["expected"]:
+            record["result_metadata"] = details
     members = []
     for index, item in enumerate(expected):
         actual = None
@@ -302,7 +326,7 @@ def compare(run, services):
     eve, flows = eve_pdus(run / "suricata/eve.json", services)
     zeek_dir = run / "zeek"
     sequence_mode = (zeek_dir / "mms_pdu.log").exists()
-    zeek, uids = zeek_pdus(zeek_dir, services, sequence_mode)
+    zeek, uids, pdu_metadata = zeek_pdus(zeek_dir, services, sequence_mode)
     rows = zeek_members(zeek_dir / "mms_var_access.log", services, sequence_mode)
     for key, members in zeek_members(zeek_dir / "mms_varlist_access.log", {"read"} & services, sequence_mode).items():
         rows[key].extend(members)
@@ -327,7 +351,8 @@ def compare(run, services):
             yield dict(base, status=status, eve_lines=[p[0] for p in source], zeek_pdus=[p[0] for p in target])
             continue
         for ordinal, (left, right) in enumerate(zip(source, target), 1):
-            yield dict(base, occurrence=ordinal, **pair(left, right, rows.get(right[1], [])))
+            yield dict(base, occurrence=ordinal, **pair(left, right, rows.get(right[1], []),
+                                                        pdu_metadata.get(right[0], {})))
     for row_key in rows:
         if row_key in row_counts:
             continue

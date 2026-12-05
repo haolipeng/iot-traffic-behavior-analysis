@@ -17,6 +17,9 @@ export {
         request_pdu_seq: count  &log &optional;
         result_count:    count  &log &optional;
         result_statuses: vector of string &log &optional;
+        truncated:       bool   &log &optional;
+        original_count:  count  &log &optional;
+        truncation_reason: string &log &optional;
     };
 
     global log_mms_pdu: event(rec: PDURecord);
@@ -45,5 +48,11 @@ event pdu_decoded(c: connection, direction: string, pdu_seq: count, ts: time,
         rec$result_count = metadata$result_count;
     if (metadata?$result_statuses)
         rec$result_statuses = metadata$result_statuses;
+    if (metadata?$truncated)
+        rec$truncated = metadata$truncated;
+    if (metadata?$original_count)
+        rec$original_count = metadata$original_count;
+    if (metadata?$truncation_reason)
+        rec$truncation_reason = metadata$truncation_reason;
     Log::write(LOG_PDU, rec);
 }

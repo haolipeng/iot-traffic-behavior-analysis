@@ -23,6 +23,9 @@ export {
         request_pdu_seq: count &optional;
         result_count: count &optional;
         result_statuses: vector of string &optional;
+        truncated: bool &optional;
+        original_count: count &optional;
+        truncation_reason: string &optional;
     };
 
     ## Identify the service selected by a decoded MMS PDU.
