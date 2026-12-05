@@ -18,6 +18,11 @@ export {
         pdu_type: string;
         service: string;
         invoke_id: int &optional;
+        call_status: string &optional;
+        request_service: string &optional;
+        request_pdu_seq: count &optional;
+        result_count: count &optional;
+        result_statuses: vector of string &optional;
     };
 
     ## Identify the service selected by a decoded MMS PDU.
@@ -26,6 +31,9 @@ export {
     ## One observation for each decoded PDU when log_pdu is enabled.
     global pdu_decoded: event(c: connection, direction: string, pdu_seq: count, ts: time,
                               metadata: ServiceMetadata);
+    global observe_call: event(c: connection, direction: string, pdu: MMSpdu, pdu_seq: count,
+                               ts: time, metadata: ServiceMetadata);
+    global retire_call: event(c: connection, direction: string, metadata: ServiceMetadata);
 
     # =====================================================================
     # The trailing sequence is zero for callers that raise a service event directly.
@@ -40,12 +48,17 @@ export {
     global readRequest: event(c: connection, direction: string, invokeID: int, pdu: Read_Request);
     global writeRequest: event(c: connection, direction: string, invokeID: int, pdu: Write_Request, pdu_seq: count &default=0);
     global writeRequest: event(c: connection, direction: string, invokeID: int, pdu: Write_Request);
+    global getNameListRequest: event(c: connection, direction: string, invokeID: int, pdu: GetNameList_Request, pdu_seq: count &default=0);
     global getNameListRequest: event(c: connection, direction: string, invokeID: int, pdu: GetNameList_Request);
+    global getVariableAccessAttributesRequest: event(c: connection, direction: string, invokeID: int, pdu: GetVariableAccessAttributes_Request, pdu_seq: count &default=0);
     global getVariableAccessAttributesRequest: event(c: connection, direction: string, invokeID: int, pdu: GetVariableAccessAttributes_Request);
+    global getNamedVariableListAttributesRequest: event(c: connection, direction: string, invokeID: int, pdu: GetNamedVariableListAttributes_Request, pdu_seq: count &default=0);
     global getNamedVariableListAttributesRequest: event(c: connection, direction: string, invokeID: int, pdu: GetNamedVariableListAttributes_Request);
+    global fileOpenRequest: event(c: connection, direction: string, invokeID: int, pdu: FileOpen_Request, pdu_seq: count &default=0);
     global fileOpenRequest: event(c: connection, direction: string, invokeID: int, pdu: FileOpen_Request);
     global fileReadRequest: event(c: connection, direction: string, invokeID: int, pdu: FileRead_Request, pdu_seq: count &default=0);
     global fileReadRequest: event(c: connection, direction: string, invokeID: int, pdu: FileRead_Request);
+    global fileCloseRequest: event(c: connection, direction: string, invokeID: int, pdu: FileClose_Request, pdu_seq: count &default=0);
     global fileCloseRequest: event(c: connection, direction: string, invokeID: int, pdu: FileClose_Request);
     global fileRenameRequest: event(c: connection, direction: string, invokeID: int, pdu: FileRename_Request);
     global fileDeleteRequest: event(c: connection, direction: string, invokeID: int, pdu: FileDelete_Request, pdu_seq: count &default=0);
@@ -77,7 +90,9 @@ export {
     global informationReport_evt: event(c: connection, direction: string, pdu: InformationReport);
     global confirmedErrorPDU_evt: event(c: connection, direction: string, invokeID: int, pdu: Confirmed_ErrorPDU, pdu_seq: count &default=0);
     global confirmedErrorPDU_evt: event(c: connection, direction: string, invokeID: int, pdu: Confirmed_ErrorPDU);
-    global UnmatchedConfirmedError: event(c: connection, direction: string, invokeID: int, pdu: Confirmed_ErrorPDU, pdu_seq: count &default=0);
+    global UnmatchedConfirmedError: event(c: connection, direction: string, invokeID: int, pdu: Confirmed_ErrorPDU,
+                                          pdu_seq: count &default=0, request_matched: bool &default=F);
+    global UnmatchedConfirmedError: event(c: connection, direction: string, invokeID: int, pdu: Confirmed_ErrorPDU, pdu_seq: count);
     global UnmatchedConfirmedError: event(c: connection, direction: string, invokeID: int, pdu: Confirmed_ErrorPDU);
     global RejectPDU_evt: event(c: connection, direction: string, pdu: RejectPDU, pdu_seq: count &default=0);
     global RejectPDU_evt: event(c: connection, direction: string, pdu: RejectPDU);
@@ -263,12 +278,12 @@ function service_metadata(pdu: MMSpdu): ServiceMetadata {
 # =====================================================================
 event mms::mms_pdu(c: connection, is_orig: bool, pdu: MMSpdu) {
     local direction = is_orig ? "orig_to_resp" : "resp_to_orig";
-    local pdu_seq: count = 0;
-    if (log_pdu) {
-        ++c$mms_pdu_seq;
-        pdu_seq = c$mms_pdu_seq;
-        event pdu_decoded(c, direction, pdu_seq, current_event_time(), service_metadata(pdu));
-    }
+    ++c$mms_pdu_seq;
+    local pdu_seq = c$mms_pdu_seq;
+    local metadata = service_metadata(pdu);
+    # Keep observation, business dispatch and retirement in the same queue.
+    if (log_pdu || pdu?$confirmed_RequestPDU)
+        event observe_call(c, direction, pdu, pdu_seq, network_time(), metadata);
 
     # Initiate 阶段（MMS 会话建立，非底层 TCP 连接）。
     if(pdu ?$ initiate_RequestPDU) {
@@ -312,21 +327,24 @@ event mms::mms_pdu(c: connection, is_orig: bool, pdu: MMSpdu) {
                 c,
                 direction,
                 pdu $ confirmed_RequestPDU $ invokeID,
-                pdu $ confirmed_RequestPDU $ confirmedServiceRequest $ getNameList
+                pdu $ confirmed_RequestPDU $ confirmedServiceRequest $ getNameList,
+                pdu_seq
             );
         } else if(pdu $ confirmed_RequestPDU $ confirmedServiceRequest ?$ getVariableAccessAttributes) {
             event getVariableAccessAttributesRequest(
                 c,
                 direction,
                 pdu $ confirmed_RequestPDU $ invokeID,
-                pdu $ confirmed_RequestPDU $ confirmedServiceRequest $ getVariableAccessAttributes
+                pdu $ confirmed_RequestPDU $ confirmedServiceRequest $ getVariableAccessAttributes,
+                pdu_seq
             );
         } else if(pdu $ confirmed_RequestPDU $ confirmedServiceRequest ?$ getNamedVariableListAttributes) {
             event getNamedVariableListAttributesRequest(
                 c,
                 direction,
                 pdu $ confirmed_RequestPDU $ invokeID,
-                pdu $ confirmed_RequestPDU $ confirmedServiceRequest $ getNamedVariableListAttributes
+                pdu $ confirmed_RequestPDU $ confirmedServiceRequest $ getNamedVariableListAttributes,
+                pdu_seq
             );
         } else if(pdu $ confirmed_RequestPDU $ confirmedServiceRequest ?$ obtainFile) {
             event obtainFileRequest(
@@ -341,7 +359,8 @@ event mms::mms_pdu(c: connection, is_orig: bool, pdu: MMSpdu) {
                 c,
                 direction,
                 pdu $ confirmed_RequestPDU $ invokeID,
-                pdu $ confirmed_RequestPDU $ confirmedServiceRequest $ fileOpen
+                pdu $ confirmed_RequestPDU $ confirmedServiceRequest $ fileOpen,
+                pdu_seq
             );
         } else if(pdu $ confirmed_RequestPDU $ confirmedServiceRequest ?$ fileRead) {
             event fileReadRequest(
@@ -356,7 +375,8 @@ event mms::mms_pdu(c: connection, is_orig: bool, pdu: MMSpdu) {
                 c,
                 direction,
                 pdu $ confirmed_RequestPDU $ invokeID,
-                pdu $ confirmed_RequestPDU $ confirmedServiceRequest $ fileClose
+                pdu $ confirmed_RequestPDU $ confirmedServiceRequest $ fileClose,
+                pdu_seq
             );
         } else if(pdu $ confirmed_RequestPDU $ confirmedServiceRequest ?$ fileRename) {
             event fileRenameRequest(
@@ -526,6 +546,8 @@ event mms::mms_pdu(c: connection, is_orig: bool, pdu: MMSpdu) {
         );
     }
 
+    if (pdu?$confirmed_ResponsePDU || pdu?$confirmed_ErrorPDU)
+        event retire_call(c, direction, metadata);
 }
 
 # =====================================================================

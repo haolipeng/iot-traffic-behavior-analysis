@@ -35,3 +35,7 @@ V1 的目标是让现有消费者可以渐进迁移，而不是一次性切换�
 用 `uid` 和 `pdu_seq` 关联同一次 Zeek 回放的 PDU 与业务明细。序号在每个连接内从 1 开始。同一个 PDU 拆出的多条变量明细共享序号；组合请求与响应的明细使用生成该行的响应或错误 PDU 序号。无调用号的报文保留空值，调用号 `0` 照常记录。连接摘要仍按连接写入。
 
 关闭时，业务日志的默认列保持原样。开启时，变量访问、变量列表访问、名称列表、变量属性、变量列表属性、文件服务和错误日志追加可选的 `pdu_seq`。跨引擎回放按相同抓包中的端点、方向、服务和观察顺序关联。用 `testing/Scripts/compare-mms.py` 检查 Read 和显式变量 InformationReport 时，旧回放仍可按时间戳核对 Zeek 明细。
+
+Confirmed 响应和独立错误在 `mms_pdu.log` 中记录 `call_status`。可信的反向请求带来 `matched`、`request_pdu_seq` 和可识别时的 `request_service`。只见响应时记为 `unmatched`，同方向同时存在多个同号请求时记为 `ambiguous`。这两种状态的请求关联字段留空。独立错误的线上 `service` 留空，其关联服务单独写入 `request_service`。
+
+Read 和 Write 响应记录线上 `result_count`。缺少可信请求的 Write 响应仍在 `result_statuses` 中按顺序保留成功状态或访问错误，变量明细只能在已有对象来源时写入。

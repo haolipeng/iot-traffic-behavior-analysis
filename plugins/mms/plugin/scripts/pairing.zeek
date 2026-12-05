@@ -15,6 +15,7 @@ function remember_call(c: connection, direction: string, invokeID: int, service:
             return;
         ++previous$outstanding;
         previous$ambiguous = T;
+        previous$pdu_seq = pdu_seq;
         return;
     }
 
@@ -25,28 +26,86 @@ function request_direction(direction: string): string {
     return direction == "orig_to_resp" ? "resp_to_orig" : "orig_to_resp";
 }
 
-function take_call(c: connection, direction: string, invokeID: int,
-                   service: string): ConfirmedServiceRequest {
+function find_call(c: connection, direction: string, invokeID: int, service: string): PendingCall {
     local empty: ConfirmedServiceRequest;
+    local unmatched: PendingCall = [$service="", $choice=empty, $outstanding=0];
     local origin = request_direction(direction);
     if (!c?$mms_pending_calls || [origin, invokeID] !in c$mms_pending_calls)
-        return empty;
+        return unmatched;
 
     local call = c$mms_pending_calls[origin, invokeID];
     if (!call$ambiguous && service != "" && call$service != service)
-        return empty;
+        return unmatched;
+    return call;
+}
 
-    if (call$outstanding > 1)
-        --call$outstanding;
-    else
-        delete c$mms_pending_calls[origin, invokeID];
+function take_call(c: connection, direction: string, invokeID: int,
+                   service: string, consume: bool): ConfirmedServiceRequest {
+    local call = find_call(c, direction, invokeID, service);
+    if (consume && call$outstanding > 0) {
+        if (call$outstanding > 1)
+            --call$outstanding;
+        else
+            delete c$mms_pending_calls[request_direction(direction), invokeID];
+    }
 
+    local empty: ConfirmedServiceRequest;
     return call$ambiguous ? empty : call$choice;
 }
 
-event connection_state_remove(c: connection) {
+event observe_call(c: connection, direction: string, pdu: MMSpdu, pdu_seq: count, ts: time,
+                   metadata: ServiceMetadata) {
+    if (pdu?$confirmed_RequestPDU)
+        remember_call(c, direction, metadata$invoke_id, metadata$service,
+                      pdu$confirmed_RequestPDU$confirmedServiceRequest, pdu_seq);
+    else if (pdu?$confirmed_ResponsePDU || pdu?$confirmed_ErrorPDU) {
+        local service = pdu?$confirmed_ErrorPDU ? "" : metadata$service;
+        local call = find_call(c, direction, metadata$invoke_id, service);
+        metadata$call_status = call$ambiguous ? "ambiguous" : call$outstanding == 0 ? "unmatched" : "matched";
+        if (metadata$call_status == "matched") {
+            if (call$pdu_seq > 0)
+                metadata$request_pdu_seq = call$pdu_seq;
+            if (call$service != "unknown")
+                metadata$request_service = call$service;
+        }
+        if (pdu?$confirmed_ResponsePDU) {
+            local response = pdu$confirmed_ResponsePDU$confirmedServiceResponse;
+            if (response?$read)
+                metadata$result_count = |response$read$listOfAccessResult|;
+            else if (response?$write) {
+                metadata$result_count = |response$write|;
+                if (metadata$call_status != "matched") {
+                    local statuses: vector of string;
+                    for (i in response$write) {
+                        local result = response$write[i];
+                        statuses[i] = result?$failure ? cat(result$failure) :
+                                      result?$success && result$success ? "success" : "unknown";
+                    }
+                    metadata$result_statuses = statuses;
+                }
+            }
+        }
+    }
+
+    if (log_pdu)
+        event pdu_decoded(c, direction, pdu_seq, ts, metadata);
+}
+
+event retire_call(c: connection, direction: string, metadata: ServiceMetadata) {
+    if (metadata$pdu_type == "confirmed_response" || metadata$pdu_type == "confirmed_error")
+        take_call(c, direction, metadata$invoke_id, metadata$pdu_type == "confirmed_error" ? "" : metadata$service);
+}
+
+global clear_pending_calls: event(c: connection);
+
+event clear_pending_calls(c: connection) {
     if (c?$mms_pending_calls)
         delete c$mms_pending_calls;
+}
+
+event connection_state_remove(c: connection) {
+    if (c?$mms_pending_calls || c$mms_pdu_seq > 0)
+        event clear_pending_calls(c);
 }
 
 # 将 Read_Request PDU 映射为一个或多个 VariableReadRequest / VariableListReadRequest 事件。
@@ -64,7 +123,7 @@ event readRequest(c: connection, direction: string, invokeID: int, pdu: Read_Req
 
 # 将 Read_Response PDU 映射为一个或多个读响应或读错误事件。
 event readResponse(c: connection, direction: string, invokeID: int, pdu: Read_Response, pdu_seq: count) {
-    local choice = take_call(c, direction, invokeID, "read");
+    local choice = take_call(c, direction, invokeID, "read", pdu_seq == 0);
     if (!pdu?$variableAccessSpecificatn && !choice?$read)
         return;
 
@@ -123,7 +182,7 @@ event writeRequest(c: connection, direction: string, invokeID: int, pdu: Write_R
 
 # 将 Write_Response PDU 映射为一个或多个写响应或写错误事件。
 event writeResponse(c: connection, direction: string, invokeID: int, pdu: Write_Response, pdu_seq: count) {
-    local choice = take_call(c, direction, invokeID, "write");
+    local choice = take_call(c, direction, invokeID, "write", pdu_seq == 0);
     if (!choice?$write)
         return;
 
@@ -150,47 +209,49 @@ event writeResponse(c: connection, direction: string, invokeID: int, pdu: Write_
 
 # 配对类服务按请求方向缓存，仅关联同服务的反向响应。
 
-event getNameListRequest(c: connection, direction: string, invokeID: int, pdu: GetNameList_Request) {
-    remember_call(c, direction, invokeID, "get_name_list", [$getNameList=pdu]);
+event getNameListRequest(c: connection, direction: string, invokeID: int, pdu: GetNameList_Request, pdu_seq: count) {
+    remember_call(c, direction, invokeID, "get_name_list", [$getNameList=pdu], pdu_seq);
 }
 
 event getNameListResponse(c: connection, direction: string, invokeID: int, pdu: GetNameList_Response, pdu_seq: count) {
-    local choice = take_call(c, direction, invokeID, "get_name_list");
+    local choice = take_call(c, direction, invokeID, "get_name_list", pdu_seq == 0);
     if (choice?$getNameList)
         event NameList(c, direction, invokeID, choice$getNameList, pdu, pdu_seq);
 }
 
-event getVariableAccessAttributesRequest(c: connection, direction: string, invokeID: int, pdu: GetVariableAccessAttributes_Request) {
-    remember_call(c, direction, invokeID, "get_variable_access_attributes", [$getVariableAccessAttributes=pdu]);
+event getVariableAccessAttributesRequest(c: connection, direction: string, invokeID: int, pdu: GetVariableAccessAttributes_Request, pdu_seq: count) {
+    remember_call(c, direction, invokeID, "get_variable_access_attributes", [$getVariableAccessAttributes=pdu], pdu_seq);
 }
 
 event getVariableAccessAttributesResponse(c: connection, direction: string, invokeID: int, pdu: GetVariableAccessAttributes_Response, pdu_seq: count) {
-    local choice = take_call(c, direction, invokeID, "get_variable_access_attributes");
+    local choice = take_call(c, direction, invokeID, "get_variable_access_attributes", pdu_seq == 0);
     if (choice?$getVariableAccessAttributes)
         event VariableAccessAttributes(c, direction, invokeID, choice$getVariableAccessAttributes, pdu, pdu_seq);
 }
 
-event getNamedVariableListAttributesRequest(c: connection, direction: string, invokeID: int, pdu: GetNamedVariableListAttributes_Request) {
-    remember_call(c, direction, invokeID, "get_named_variable_list_attributes", [$getNamedVariableListAttributes=pdu]);
+event getNamedVariableListAttributesRequest(c: connection, direction: string, invokeID: int, pdu: GetNamedVariableListAttributes_Request, pdu_seq: count) {
+    remember_call(c, direction, invokeID, "get_named_variable_list_attributes", [$getNamedVariableListAttributes=pdu], pdu_seq);
 }
 
 event getNamedVariableListAttributesResponse(c: connection, direction: string, invokeID: int, pdu: GetNamedVariableListAttributes_Response, pdu_seq: count) {
-    local choice = take_call(c, direction, invokeID, "get_named_variable_list_attributes");
+    local choice = take_call(c, direction, invokeID, "get_named_variable_list_attributes", pdu_seq == 0);
     if (choice?$getNamedVariableListAttributes)
         event NamedVariableListAttributes(c, direction, invokeID, choice$getNamedVariableListAttributes, pdu, pdu_seq);
 }
 
-event fileOpenRequest(c: connection, direction: string, invokeID: int, pdu: FileOpen_Request) {
-    remember_call(c, direction, invokeID, "file_open", [$fileOpen=pdu]);
+event fileOpenRequest(c: connection, direction: string, invokeID: int, pdu: FileOpen_Request, pdu_seq: count) {
+    remember_call(c, direction, invokeID, "file_open", [$fileOpen=pdu], pdu_seq);
 }
 
-event fileCloseRequest(c: connection, direction: string, invokeID: int, pdu: FileClose_Request) {
-    remember_call(c, direction, invokeID, "file_close", [$fileClose=pdu]);
+event fileCloseRequest(c: connection, direction: string, invokeID: int, pdu: FileClose_Request, pdu_seq: count) {
+    remember_call(c, direction, invokeID, "file_close", [$fileClose=pdu], pdu_seq);
 }
 
 # 独立错误没有服务标签。可信的反向请求提供业务对象和服务归属。
 event confirmedErrorPDU_evt(c: connection, direction: string, invokeID: int, pdu: Confirmed_ErrorPDU, pdu_seq: count) {
-    local choice = take_call(c, direction, invokeID, "");
+    local call = find_call(c, direction, invokeID, "");
+    local request_matched = call$outstanding > 0 && !call$ambiguous;
+    local choice = take_call(c, direction, invokeID, "", pdu_seq == 0);
     if (choice?$read) {
         local read_request = choice$read;
         if(read_request$variableAccessSpecificatn?$listOfVariable) {
@@ -214,5 +275,5 @@ event confirmedErrorPDU_evt(c: connection, direction: string, invokeID: int, pdu
     else if (choice?$getNamedVariableListAttributes)
         event NamedVariableListAttributesError(c, direction, invokeID, choice$getNamedVariableListAttributes, pdu, pdu_seq);
     else
-        event UnmatchedConfirmedError(c, direction, invokeID, pdu, pdu_seq);
+        event UnmatchedConfirmedError(c, direction, invokeID, pdu, pdu_seq, request_matched);
 }

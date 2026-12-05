@@ -12,6 +12,11 @@ export {
         pdu_type:  string  &log;
         service:   string  &log &optional;
         invoke_id: int     &log &optional;
+        call_status:     string &log &optional;
+        request_service: string &log &optional;
+        request_pdu_seq: count  &log &optional;
+        result_count:    count  &log &optional;
+        result_statuses: vector of string &log &optional;
     };
 
     global log_mms_pdu: event(rec: PDURecord);
@@ -30,5 +35,15 @@ event pdu_decoded(c: connection, direction: string, pdu_seq: count, ts: time,
         rec$service = metadata$service;
     if (metadata?$invoke_id)
         rec$invoke_id = metadata$invoke_id;
+    if (metadata?$call_status)
+        rec$call_status = metadata$call_status;
+    if (metadata?$request_service)
+        rec$request_service = metadata$request_service;
+    if (metadata?$request_pdu_seq)
+        rec$request_pdu_seq = metadata$request_pdu_seq;
+    if (metadata?$result_count)
+        rec$result_count = metadata$result_count;
+    if (metadata?$result_statuses)
+        rec$result_statuses = metadata$result_statuses;
     Log::write(LOG_PDU, rec);
 }

@@ -12,7 +12,7 @@ export {
     ## Consume the opposite-direction request for this response. An empty
     ## service is reserved for ConfirmedError, which has no on-wire service.
     global take_call: function(c: connection, direction: string, invokeID: int,
-                               service: string): ConfirmedServiceRequest;
+                               service: string, consume: bool &default=T): ConfirmedServiceRequest;
 }
 
 redef record connection += {

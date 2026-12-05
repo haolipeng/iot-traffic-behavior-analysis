@@ -177,7 +177,7 @@ event zeek_init() &priority=5
 }
 
 event fileOpenResponse(c: connection, direction: string, invokeID: int, pdu: FileOpen_Response, pdu_seq: count) {
-    local choice = take_call(c, direction, invokeID, "file_open");
+    local choice = take_call(c, direction, invokeID, "file_open", pdu_seq == 0);
     if (!log_file_service || !choice?$fileOpen)
         return;
 
@@ -205,7 +205,7 @@ event fileReadRequest(c: connection, direction: string, invokeID: int, pdu: File
 }
 
 event fileCloseResponse(c: connection, direction: string, invokeID: int, pdu: FileClose_Response, pdu_seq: count) {
-    local choice = take_call(c, direction, invokeID, "file_close");
+    local choice = take_call(c, direction, invokeID, "file_close", pdu_seq == 0);
     if (!log_file_service || !choice?$fileClose)
         return;
 
