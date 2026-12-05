@@ -57,9 +57,13 @@ function take_call(c: connection, direction: string, invokeID: int,
 
 event observe_call(c: connection, direction: string, pdu: MMSpdu, pdu_seq: count, ts: time,
                    metadata: ServiceMetadata) {
-    if (pdu?$confirmed_RequestPDU)
+    if (pdu?$confirmed_RequestPDU) {
+        local request = pdu$confirmed_RequestPDU$confirmedServiceRequest;
         remember_call(c, direction, metadata$invoke_id, metadata$service,
-                      pdu$confirmed_RequestPDU$confirmedServiceRequest, pdu_seq);
+                      request, pdu_seq);
+        if (log_pdu && request?$write)
+            metadata$write_request = request$write;
+    }
     else if (pdu?$confirmed_ResponsePDU || pdu?$confirmed_ErrorPDU) {
         local service = pdu?$confirmed_ErrorPDU ? "" : metadata$service;
         local call = find_call(c, direction, metadata$invoke_id, service);
@@ -83,6 +87,7 @@ event observe_call(c: connection, direction: string, pdu: MMSpdu, pdu_seq: count
                 }
             }
             else if (response?$write) {
+                metadata$write_response = response$write;
                 metadata$result_count = |response$write|;
                 if (metadata$call_status != "matched") {
                     local statuses: vector of string;
@@ -168,7 +173,10 @@ event writeRequest(c: connection, direction: string, invokeID: int, pdu: Write_R
     remember_call(c, direction, invokeID, "write", [$write=pdu], pdu_seq);
 
     if(pdu$variableAccessSpecificatn?$listOfVariable) {
-        for(i in pdu$variableAccessSpecificatn$listOfVariable)
+        for(i in pdu$variableAccessSpecificatn$listOfVariable) {
+            if (i !in pdu$listOfData ||
+                !pdu$variableAccessSpecificatn$listOfVariable[i]$variableSpecification?$name)
+                next;
             event VariableWriteRequest(
                 c,
                 direction,
@@ -177,9 +185,10 @@ event writeRequest(c: connection, direction: string, invokeID: int, pdu: Write_R
                 pdu$listOfData[i],
                 pdu_seq
             );
+        }
     }
 
-    if(pdu$variableAccessSpecificatn?$variableListName)
+    if(pdu$variableAccessSpecificatn?$variableListName && 0 in pdu$listOfData)
         event VariableListWriteRequest(
             c,
             direction,
@@ -200,7 +209,8 @@ event writeResponse(c: connection, direction: string, invokeID: int, pdu: Write_
     local name: ObjectName;
     for(i in pdu) {
         if(request$variableAccessSpecificatn?$listOfVariable) {
-            if (i !in request$variableAccessSpecificatn$listOfVariable || i !in request$listOfData)
+            if (i !in request$variableAccessSpecificatn$listOfVariable || i !in request$listOfData ||
+                !request$variableAccessSpecificatn$listOfVariable[i]$variableSpecification?$name)
                 next;
             name = request$variableAccessSpecificatn$listOfVariable[i]$variableSpecification$name;
             if(pdu[i]?$success)

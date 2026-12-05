@@ -1,3 +1,5 @@
+@load ./write_projection
+
 module mms;
 
 export {
@@ -20,6 +22,10 @@ export {
         truncated:       bool   &log &optional;
         original_count:  count  &log &optional;
         truncation_reason: string &log &optional;
+        write_items: string &log &optional;
+        write_results: string &log &optional;
+        write_variable_list: string &log &optional;
+        write_item_count_mismatch: bool &log &optional;
     };
 
     global log_mms_pdu: event(rec: PDURecord);
@@ -27,7 +33,8 @@ export {
 
 event zeek_init() &priority=5 {
     if (log_pdu)
-        Log::create_stream(LOG_PDU, [$columns=PDURecord, $ev=log_mms_pdu, $path="mms_pdu"]);
+        Log::create_stream(LOG_PDU, [$columns=PDURecord, $ev=log_mms_pdu, $path="mms_pdu",
+                                     $max_field_string_bytes=4194304, $max_total_string_bytes=6291456]);
 }
 
 event pdu_decoded(c: connection, direction: string, pdu_seq: count, ts: time,
@@ -54,5 +61,15 @@ event pdu_decoded(c: connection, direction: string, pdu_seq: count, ts: time,
         rec$original_count = metadata$original_count;
     if (metadata?$truncation_reason)
         rec$truncation_reason = metadata$truncation_reason;
+    if (metadata?$write_request) {
+        local write_view = project_write_request(metadata$write_request);
+        rec$write_items = write_view$items;
+        if (write_view?$variable_list)
+            rec$write_variable_list = write_view$variable_list;
+        if (write_view$count_mismatch)
+            rec$write_item_count_mismatch = T;
+    }
+    if (metadata?$write_response)
+        rec$write_results = project_write_response(metadata$write_response);
     Log::write(LOG_PDU, rec);
 }

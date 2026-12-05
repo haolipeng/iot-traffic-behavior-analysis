@@ -1,0 +1,107 @@
+@load ./var_access
+
+module mms;
+
+const write_item_limit: count = 64;
+
+type WriteProjection: record {
+    items: string;
+    variable_list: string &optional;
+    count_mismatch: bool;
+};
+
+function write_value_canonical(data: Data): string {
+    if (data?$boolean)
+        return data$boolean ? "boolean:true" : "boolean:false";
+    if (data?$integer)
+        return fmt("integer:%d", data$integer);
+    if (data?$unsigned)
+        return fmt("unsigned:%d", data$unsigned);
+    if (data?$visible_string)
+        return "visible-string:" + data$visible_string;
+    if (data?$mMSString)
+        return "mms-string:" + data$mMSString;
+    if (data?$octet_string)
+        return "octet-string:" + string_to_ascii_hex(data$octet_string);
+    if (data?$floating_point) {
+        local raw = data$floating_point;
+        if (|raw| == 5 && raw[0:1] == "\x08")
+            return fmt("floating-point:%.17g", bytestring_to_float(raw[1:5]));
+        if (|raw| == 9 && raw[0:1] == "\x0b")
+            return fmt("floating-point:%.17g", bytestring_to_double(raw[1:9]));
+    }
+    return "";
+}
+
+function write_object_canonical(name: ObjectName): string {
+    if (name?$domain_specific)
+        return fmt("domain_specific:%s/%s", name$domain_specific$domainId, name$domain_specific$itemId);
+    if (name?$vmd_specific)
+        return "vmd_specific:" + name$vmd_specific;
+    if (name?$aa_specific)
+        return "aa_specific:" + name$aa_specific;
+    return "";
+}
+
+function project_write_request(request: Write_Request): WriteProjection {
+    local access = request$variableAccessSpecificatn;
+    local variable_count: count = 0;
+    if (access?$listOfVariable)
+        variable_count = |access$listOfVariable|;
+    else if (access?$variableListName)
+        variable_count = 1;
+
+    local value_count = |request$listOfData|;
+    local entry_count = variable_count > value_count ? variable_count : value_count;
+    local items: vector of string;
+    local i: count = 0;
+    while (i < entry_count && i < write_item_limit) {
+        local fields: vector of string;
+        local have_object = F;
+        local name: ObjectName;
+        if (access?$listOfVariable && i in access$listOfVariable &&
+            access$listOfVariable[i]$variableSpecification?$name) {
+            name = access$listOfVariable[i]$variableSpecification$name;
+            have_object = T;
+        } else if (access?$variableListName && i == 0) {
+            name = access$variableListName;
+            have_object = T;
+        }
+
+        if (have_object)
+            fields[|fields|] = "\"object\":" + to_json(mms_object_path_fields(name)$object_path);
+        if (i in request$listOfData) {
+            local data = request$listOfData[i];
+            fields[|fields|] = "\"data\":" + bounded_data_to_string(data);
+            if (variable_count == 1 && value_count == 1 && have_object) {
+                fields[|fields|] = "\"object_canonical\":" + to_json(write_object_canonical(name));
+                local canonical = write_value_canonical(data);
+                fields[|fields|] = canonical == "" ? "\"parse_status\":\"unsupported\"" :
+                                                    "\"value_canonical\":" + to_json(canonical);
+            }
+        }
+        items[i] = "{" + join_string_vec(fields, ",") + "}";
+        ++i;
+    }
+
+    local projection: WriteProjection = [$items="[" + join_string_vec(items, ",") + "]",
+                                         $count_mismatch=variable_count != value_count];
+    if (access?$variableListName)
+        projection$variable_list = mms_object_path_fields(access$variableListName)$object_path;
+    return projection;
+}
+
+function project_write_response(response: Write_Response): string {
+    local items: vector of string;
+    for (i in response) {
+        if (i >= write_item_limit)
+            break;
+        local result = response[i];
+        if (result?$failure)
+            items[|items|] = "{\"success\":false,\"error\":" +
+                             to_json(gsub(data_access_error_code(result$failure), /_/, "-")) + "}";
+        else if (result?$success)
+            items[|items|] = "{\"success\":true}";
+    }
+    return "[" + join_string_vec(items, ",") + "]";
+}

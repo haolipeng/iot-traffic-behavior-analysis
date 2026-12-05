@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare MMS Read and InformationReport in a replay-mms run.
+"""Compare MMS Read, ordinary Write and InformationReport in a replay-mms run.
 
 Emit one JSON record per paired PDU or unresolved group, with 1-based log lines.
 Repeated keys pair in observation order only when both sides have equal counts
@@ -59,7 +59,8 @@ def eve_pdus(path, services):
             dst = endpoint(event["dest_ip"], event["dest_port"])
             identity = event["flow_id"]
             connections[frozenset((src, dst))].add(identity)
-            if service not in services or (service, kind) not in OPERATIONS.values():
+            write = service == "write" and kind in ("confirmed_request", "confirmed_response")
+            if service not in services or (not write and (service, kind) not in OPERATIONS.values()):
                 continue
             variables = pdu.get("variables")
             if kind == "confirmed_request":
@@ -278,6 +279,53 @@ def compare_result_metadata(source, target):
     }
 
 
+def comparable_canonical(value):
+    if value.startswith("floating-point:"):
+        return "floating-point", float(value.split(":", 1)[1])
+    return value
+
+
+def compare_write(record, pdu, metadata):
+    if pdu["pdu_type"] == "confirmed_response":
+        field = "write_results"
+        expected = pdu.get(field, [])
+        actual = json.loads(metadata.get(field, "-")) if metadata.get(field, "-") != "-" else None
+        differences = [] if expected == actual else [field]
+    else:
+        field = "write_items"
+        expected = []
+        for item in pdu.get(field, []):
+            result = {}
+            if "control" in item:
+                return dict(record, status="unsupported_projection", detail="IEC 61850 control write")
+            if "variable" in item:
+                result["object"] = object_path(item["variable"])
+                if "canonical" in item["variable"]:
+                    result["object_canonical"] = item["variable"]["canonical"]
+            if "data" in item:
+                data = item["data"]
+                result["data"] = source_data(data)
+                if "canonical" in data:
+                    result["value_canonical"] = comparable_canonical(data["canonical"])
+                if "parse_status" in data:
+                    result["parse_status"] = data["parse_status"]
+            expected.append(result)
+
+        actual = json.loads(metadata.get(field, "-")) if metadata.get(field, "-") != "-" else None
+        for item in actual or []:
+            if "data" in item:
+                item["data"] = zeek_data(item["data"])
+            if "value_canonical" in item:
+                item["value_canonical"] = comparable_canonical(item["value_canonical"])
+        differences = [] if expected == actual else [field]
+        if (metadata.get("write_item_count_mismatch", "-") == "T") != bool(pdu.get("write_item_count_mismatch")):
+            differences.append("write_item_count_mismatch")
+
+    status = "projection_missing" if actual is None else "member_mismatch" if differences else "match"
+    return dict(record, status=status, projection=field, expected=expected, actual=actual,
+                differences=differences)
+
+
 def pair(eve, zeek, rows, metadata):
     eve_line, flow_id, pdu, variables = eve
     seq, row_key = zeek
@@ -285,6 +333,8 @@ def pair(eve, zeek, rows, metadata):
                   zeek_lines=[line for line, _ in rows])
     if isinstance(row_key[-1], int):
         record["pdu_seq"] = row_key[-1]
+    if pdu.get("service") == "write":
+        return compare_write(record, pdu, metadata)
     list_projection = (variables is None and pdu.get("service") == "read" and rows
                        and all("listindex" in row for _, row in rows))
     if variables is None and not list_projection:
@@ -367,8 +417,8 @@ def compare(run, services):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", type=Path, help="output directory of replay-mms")
-    parser.add_argument("--service", choices=("read", "information_report"), action="append",
-                        help="compare only this service (repeatable, defaults to both)")
+    parser.add_argument("--service", choices=("read", "write", "information_report"), action="append",
+                        help="compare only this service (repeatable, defaults to Read and InformationReport)")
     args = parser.parse_args()
     failed = False
     try:

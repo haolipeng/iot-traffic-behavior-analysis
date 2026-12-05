@@ -152,7 +152,7 @@ function read_data_node(data: Data, budget: ReadDataBudget, depth: count): strin
     return data_to_string(data);
 }
 
-function read_data_to_string(data: Data): string {
+function bounded_data_to_string(data: Data): string {
     local budget: ReadDataBudget;
     return read_data_node(data, budget, 0);
 }
@@ -222,7 +222,7 @@ event VariableReadResponse(c: connection, direction: string, invokeID: int, name
         $result=common_fields$result,
         $error_code=common_fields$error_code,
         $is_high_risk_operation=mms_is_high_risk_operation("read"),
-        $value=log_pdu ? read_data_to_string(data) : data_to_string(data),
+        $value=log_pdu ? bounded_data_to_string(data) : data_to_string(data),
         $success=common_fields$success,
         $invoke_id=common_fields$invoke_id
     ];
@@ -469,7 +469,7 @@ event VariableListReadResponse(c: connection, direction: string, invokeID: int, 
         $error_code=common_fields$error_code,
         $is_high_risk_operation=mms_is_high_risk_operation("read"),
         $listindex=listindex,
-        $value=log_pdu ? read_data_to_string(data) : data_to_string(data),
+        $value=log_pdu ? bounded_data_to_string(data) : data_to_string(data),
         $success=common_fields$success,
         $invoke_id=common_fields$invoke_id
     ];
