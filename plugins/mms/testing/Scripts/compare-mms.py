@@ -302,6 +302,9 @@ def compare_write(record, pdu, metadata):
                 result["object"] = object_path(item["variable"])
                 if "canonical" in item["variable"]:
                     result["object_canonical"] = item["variable"]["canonical"]
+            for key in ("alternate_access", "alternate_path", "alternate_access_truncated"):
+                if key in item:
+                    result[key] = item[key]
             if "data" in item:
                 data = item["data"]
                 result["data"] = source_data(data)

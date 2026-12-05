@@ -10,6 +10,91 @@ type WriteProjection: record {
     count_mismatch: bool;
 };
 
+type AlternateProjection: record {
+    steps: vector of string;
+    path: string &default="";
+    complete: bool &default=T;
+    truncated: bool &default=F;
+};
+
+function add_component(projection: AlternateProjection, name: string) {
+    projection$steps[|projection$steps|] = "{\"kind\":\"component\",\"name\":" + to_json(name) + "}";
+    if (projection$path != "")
+        projection$path += ".";
+    projection$path += name;
+}
+
+function add_index(projection: AlternateProjection, index: int) {
+    projection$steps[|projection$steps|] = fmt("{\"kind\":\"index\",\"value\":%d}", index);
+    projection$path += fmt("[%d]", index);
+}
+
+function add_range(projection: AlternateProjection, low: int, elements: int) {
+    projection$steps[|projection$steps|] = fmt("{\"kind\":\"index_range\",\"low\":%d,\"count\":%d}", low, elements);
+    local end = low + elements;
+    projection$path += fmt("[%d..%d]", low, end > 4294967295 ? 4294967295 : end);
+}
+
+function add_all_elements(projection: AlternateProjection) {
+    projection$steps[|projection$steps|] = "{\"kind\":\"all_elements\"}";
+    projection$path += "[*]";
+}
+
+function add_unknown_access(projection: AlternateProjection) {
+    projection$steps[|projection$steps|] = "{\"kind\":\"unknown\"}";
+    projection$complete = F;
+}
+
+global collect_alternate: function(access: AlternateAccess, projection: AlternateProjection, depth: count);
+
+function collect_selection(selection: AlternateAccessSelection, projection: AlternateProjection, depth: count) {
+    if (selection?$selectAlternateAccess) {
+        local nested = selection$selectAlternateAccess;
+        local step = nested$accessSelection;
+        if (step?$component)
+            add_component(projection, step$component);
+        else if (step?$index)
+            add_index(projection, step$index);
+        else if (step?$indexRange)
+            add_range(projection, step$indexRange$lowIndex, step$indexRange$numberOfElements);
+        else if (step?$allElements)
+            add_all_elements(projection);
+        else
+            add_unknown_access(projection);
+
+        collect_alternate(nested$alternateAccess, projection, depth + 1);
+    } else if (selection?$selectAccess) {
+        local direct = selection$selectAccess;
+        if (direct?$component)
+            add_component(projection, direct$component);
+        else if (direct?$index)
+            add_index(projection, direct$index);
+        else if (direct?$indexRange)
+            add_range(projection, direct$indexRange$lowIndex, direct$indexRange$nmberOfElements);
+        else if (direct?$allElements)
+            add_all_elements(projection);
+        else
+            add_unknown_access(projection);
+    } else
+        add_unknown_access(projection);
+}
+
+function collect_alternate(access: AlternateAccess, projection: AlternateProjection, depth: count) {
+    for (i in access) {
+        if (|projection$steps| >= write_item_limit || depth > 16) {
+            projection$truncated = T;
+            return;
+        }
+        local entry = access[i];
+        if (entry?$unnamed)
+            collect_selection(entry$unnamed, projection, depth);
+        else if (entry?$named)
+            collect_selection(entry$named$accesst, projection, depth + 1);
+        else
+            add_unknown_access(projection);
+    }
+}
+
 function write_value_canonical(data: Data): string {
     if (data?$boolean)
         return data$boolean ? "boolean:true" : "boolean:false";
@@ -56,13 +141,24 @@ function project_write_request(request: Write_Request): WriteProjection {
     local items: vector of string;
     local i: count = 0;
     while (i < entry_count && i < write_item_limit) {
-        local fields: vector of string;
+        local fields: vector of string = vector();
         local have_object = F;
         local name: ObjectName;
-        if (access?$listOfVariable && i in access$listOfVariable &&
-            access$listOfVariable[i]$variableSpecification?$name) {
-            name = access$listOfVariable[i]$variableSpecification$name;
-            have_object = T;
+        if (access?$listOfVariable && i in access$listOfVariable) {
+            local entry = access$listOfVariable[i];
+            if (entry$variableSpecification?$name) {
+                name = entry$variableSpecification$name;
+                have_object = T;
+            }
+            if (entry?$alternateAccess) {
+                local alternates: AlternateProjection = [$steps=vector()];
+                collect_alternate(entry$alternateAccess, alternates, 6);
+                fields[|fields|] = "\"alternate_access\":[" + join_string_vec(alternates$steps, ",") + "]";
+                if (alternates$truncated)
+                    fields[|fields|] = "\"alternate_access_truncated\":true";
+                else if (alternates$complete && |alternates$steps| > 0)
+                    fields[|fields|] = "\"alternate_path\":" + to_json(alternates$path);
+            }
         } else if (access?$variableListName && i == 0) {
             name = access$variableListName;
             have_object = T;
@@ -102,6 +198,8 @@ function project_write_response(response: Write_Response): string {
                              to_json(gsub(data_access_error_code(result$failure), /_/, "-")) + "}";
         else if (result?$success)
             items[|items|] = "{\"success\":true}";
+        else
+            items[|items|] = "{\"success\":false,\"error\":\"unknown\"}";
     }
     return "[" + join_string_vec(items, ",") + "]";
 }

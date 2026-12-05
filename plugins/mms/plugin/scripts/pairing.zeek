@@ -283,10 +283,16 @@ event confirmedErrorPDU_evt(c: connection, direction: string, invokeID: int, pdu
     } else if (choice?$write) {
         local write_request = choice$write;
         if(write_request$variableAccessSpecificatn?$listOfVariable) {
-            for(i in write_request$variableAccessSpecificatn$listOfVariable)
+            for(i in write_request$variableAccessSpecificatn$listOfVariable) {
+                if (i !in write_request$listOfData ||
+                    !write_request$variableAccessSpecificatn$listOfVariable[i]$variableSpecification?$name)
+                    next;
                 event VariableWriteConfirmedError(c, direction, invokeID, write_request$variableAccessSpecificatn$listOfVariable[i]$variableSpecification$name, write_request$listOfData[i], pdu, pdu_seq);
-        } else {
+            }
+        } else if (write_request$variableAccessSpecificatn?$variableListName && 0 in write_request$listOfData) {
             event VariableListWriteConfirmedError(c, direction, invokeID, write_request$variableAccessSpecificatn$variableListName, 0, write_request$listOfData[0], pdu, pdu_seq);
+        } else {
+            event UnmatchedConfirmedError(c, direction, invokeID, pdu, pdu_seq, request_matched);
         }
     } else if (choice?$getVariableAccessAttributes)
         event VariableAccessAttributesError(c, direction, invokeID, choice$getVariableAccessAttributes, pdu, pdu_seq);
