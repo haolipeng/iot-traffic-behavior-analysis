@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Run on the Suricata host. The Zeek checkout and binary are on the SSH host.
+set -euo pipefail
+if (( $# < 5 || $# > 6 )); then
+    echo "Usage: replay-mms PCAP NEW_OUTPUT SURICATA_CHECKOUT SSH_HOST ZEEK_CHECKOUT [ZEEK_BINARY]" >&2
+    exit 2
+fi
+
+pcap=$(realpath -e -- "$1")
+out=$(realpath -m -- "$2")
+source_tree=$(realpath -e -- "$3")
+host=$4
+zeek_tree=$5
+zeek_bin=${6:-/usr/local/zeek/bin/zeek}
+suri=$source_tree/src/suricata
+config=$source_tree/suricata.yaml
+umask 077
+mkdir -- "$out"
+mkdir "$out/suricata"
+cp --reflink=auto -- "$pcap" "$out/input.pcap"
+cd "$out/suricata"
+sha256sum < ../input.pcap > input.sha256
+{
+    printf 'host=%s\nrun_dir=%s\ninput=%s\nsource=%s\n' "$(hostname)" "$PWD" "$pcap" "$source_tree"
+    git -C "$source_tree" rev-parse HEAD
+    "$suri" -V
+    sha256sum -- "$suri" "$config"
+} > environment.txt
+suri_args=(--runmode single -S /dev/null -k none -c "$config"
+    --set outputs.1.eve-log.filename=eve.json -r "$out/input.pcap" -l "$PWD")
+printf '%q ' "$suri" "${suri_args[@]}" >> environment.txt
+printf '\n' >> environment.txt
+"$suri" "${suri_args[@]}" > engine.log 2>&1 || { cat engine.log >&2; exit 1; }
+[[ -s eve.json ]] || { echo "Missing Suricata EVE: $PWD/eve.json (see engine.log)" >&2; exit 1; }
+
+ssh_cmd=(ssh -o BatchMode=yes -- "$host")
+remote=$("${ssh_cmd[@]}" 'mktemp -d /tmp/mms-replay.XXXXXXXX')
+[[ $remote =~ ^/tmp/mms-replay\.[[:alnum:]]{8}$ ]] || { echo "Unexpected remote directory: $remote" >&2; exit 1; }
+echo "Zeek working directory: $host:$remote" >&2
+scp -q -o BatchMode=yes -- "$out/input.pcap" "$host:$remote/input.pcap"
+
+# SSH passes a command string to the remote login shell. Quote each Bash argument.
+remote_cmd=$(printf '%q ' bash -s -- "$remote" "$zeek_tree" "$zeek_bin" "$(cat input.sha256)")
+rc=0
+"${ssh_cmd[@]}" "$remote_cmd" <<'ZEEK_HOST' || rc=$?
+set -euo pipefail
+umask 077
+work=$1
+mkdir "$work/logs"
+cd "$work/logs"
+source_tree=$(realpath -e -- "$2")
+zeek=$(realpath -e -- "$3")
+scripts=$source_tree/plugins/mms/scripts
+sha256sum < ../input.pcap > input.sha256
+[[ $(cat input.sha256) == "$4" ]] || { echo "Zeek input SHA-256 mismatch" >&2; exit 1; }
+[[ -r $scripts/__load__.zeek ]] || { echo "Missing MMS log scripts: $scripts/__load__.zeek" >&2; exit 1; }
+cat > count-pdus.zeek <<'OBSERVER'
+global replay_mms_count: count = 0;
+event mms::mms_pdu(c: connection, is_orig: bool, apdu: mms::MMSpdu) { ++replay_mms_count; }
+event zeek_done() { print fmt("mms_pdu_count=%d", replay_mms_count); }
+OBSERVER
+args=(-C -r "$work/input.pcap" local "$scripts" policy/misc/loaded-scripts "$PWD/count-pdus.zeek" LogAscii::use_json=F)
+{
+    printf 'host=%s\nrun_dir=%s\nsource=%s\nscripts=%s\n' "$(hostname)" "$PWD" "$source_tree" "$scripts"
+    git -C "$source_tree" rev-parse HEAD
+    "$zeek" --version
+    sha256sum -- "$zeek"
+    "$zeek" -N OSS::MMS
+    printf 'command='; printf '%q ' "$zeek" "${args[@]}"; printf '\n'
+} > environment.txt
+strace -f -qq -e trace=openat -o "$work/opens" "$zeek" "${args[@]}" > engine.log 2>&1 || { cat engine.log >&2; exit 1; }
+# Resolved native plugin paths from successful opens; loaded_scripts.log records policy files.
+sed -nE 's/.*openat\([^,]*, "([^"]*\.(hlto|so))", [^)]*\) += [0-9]+.*/\1/p' "$work/opens" |
+    sort -u > loaded-libraries.txt
+[[ -s loaded_scripts.log ]] || { echo "Missing Zeek loaded_scripts.log in $PWD" >&2; exit 1; }
+# Fingerprint the site policy and MMS log configuration actually used for this replay.
+sed -nE 's/^ *(\/.*\/local\.zeek)$/\1/p' loaded_scripts.log |
+    while IFS= read -r policy; do sha256sum -- "$policy"; done > config.sha256
+sha256sum -- "$scripts"/*.zeek >> config.sha256
+ZEEK_HOST
+
+# Keep raw diagnostics even when Zeek failed. Only delete our remote temp after a complete copy.
+scp -qr -o BatchMode=yes -- "$host:$remote/logs" "$out/zeek"
+if (( rc )); then
+    echo "Zeek replay failed ($rc). Inspect $out/zeek and $host:$remote" >&2
+    exit "$rc"
+fi
+"${ssh_cmd[@]}" "rm -r -- $remote"
+echo "Replay saved to $out"

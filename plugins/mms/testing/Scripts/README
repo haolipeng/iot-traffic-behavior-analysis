@@ -16,3 +16,24 @@ MMS log contract checks:
 Use these from btest cases after a Zeek run generates logs. The `fields`,
 `enum`, and `empty` commands read Zeek ASCII logs with `zeek-cut`; `empty`
 accepts Zeek's standard unset (`-`) and empty string (`(empty)`) markers.
+
+Dual-engine offline replay
+
+  replay-mms PCAP NEW_OUTPUT SURICATA_CHECKOUT SSH_HOST ZEEK_CHECKOUT [ZEEK_BINARY]
+
+Run on the Linux Suricata host, using Bash and batch-mode SSH/SCP to the
+Linux Zeek host. The source checkout supplies src/suricata and suricata.yaml.
+The target needs Bash, strace, an installed MMS plugin and its protocol stack.
+ZEEK_BINARY defaults to /usr/local/zeek/bin/zeek. Supply a fresh output path
+whose parent exists. Example from this testing directory:
+
+  Scripts/replay-mms "$pcap" "$PWD/read-run-1" "$suri_tree" "$host" "$zeek_tree"
+
+input.pcap is the exact capture used by both processes. Each engine directory
+contains input.sha256, environment.txt, engine.log and its original logs.
+Zeek loads the target checkout's plugins/mms/scripts explicitly. Check
+loaded_scripts.log for policy paths, config.sha256 for the site and MMS log
+scripts, loaded-libraries.txt for native plugin paths and engine.log for the
+number of MMS PDUs delivered. Suricata uses an empty rule file and writes
+eve.json. Zeek writes ASCII logs. The remote scratch directory is removed
+after a successful copy; on failure the command reports its location.
