@@ -47,3 +47,5 @@ Read PDU 的 `result_count` 表示保留的 AccessResult 数量。超过 256 项
 开启逐 PDU 日志时，普通 Write 的 `write_items` 和 `write_results` 以 JSON 保存线上顺序，分别最多保留 64 项。请求项可以只有对象或只有值，数量不一致时记录 `write_item_count_mismatch`。单项的对象和值可带规范表示，无法规范化的值保留类型并写 `parse_status=unsupported`。命名列表另记 `write_variable_list`，变量列表明细用 `listindex` 记录各项位置。
 
 `alternate_access` 依次记录成员、下标、范围或全部元素。裁剪选择链时设置 `alternate_access_truncated`，完整且可表示时提供 `alternate_path`。只见 Write 响应时，`write_results` 仍保留逐项结果，`call_status=unmatched`，请求关联字段留空。
+
+控制写在同一 `write_items` 项内附加 `control`，同时保留线上的 `data` 结构。对象和值按位置配对，识别依据是对象名后缀与对应的结构。`action` 的取值为 `select_with_value`、`operate` 或 `cancel`。`ctlVal`、`T` 和可选的 `operTm` 保留 MMS 数据类型。`origin` 记录 `orCat` 及 UTF-8 文本 `orIdent`，无效 UTF-8 用 `orIdent_hex` 保留字节。`ctlNum` 和 `test` 记录线上值。选择和操作同时记录 `check.interlockcheck` 和 `check.synchrocheck`，取消省略 `check`。普通写和结构不完整的写请求沿用普通值投影。

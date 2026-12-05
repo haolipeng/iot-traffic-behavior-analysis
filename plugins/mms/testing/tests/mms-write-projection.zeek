@@ -6,6 +6,17 @@
 
 module mms;
 
+function check_control_origin() {
+    local text = "operator-\xe4\xb8\xad";
+    local result = project_control_origin(3, text);
+    if (!ends_with(result, "\"orIdent\":" + to_json(text) + "}"))
+        Reporter::fatal("Valid UTF-8 origin must retain its text");
+
+    result = project_control_origin(-1, "\xed\xa0\x80");
+    if (result != "{\"orCat\":\"unknown(-1)\",\"orIdent_hex\":\"eda080\"}")
+        Reporter::fatal("Invalid UTF-8 origin must retain its original bytes");
+}
+
 function send_write(c: connection, id: int, selection: VariableAccessSpecification, values: vector of Data) {
     local body: Write_Request = [$variableAccessSpecificatn=selection, $listOfData=values];
     local choice: ConfirmedServiceRequest = [$write=body];
@@ -14,6 +25,7 @@ function send_write(c: connection, id: int, selection: VariableAccessSpecificati
 }
 
 event zeek_init() {
+    check_control_origin();
     local id: conn_id = [$orig_h=192.0.2.1, $orig_p=12345/tcp, $resp_h=192.0.2.2, $resp_p=102/tcp];
     local ep: endpoint = [$size=0, $state=0, $flow_label=0];
     local c: connection = [$id=id, $orig=ep, $resp=ep, $start_time=network_time(),

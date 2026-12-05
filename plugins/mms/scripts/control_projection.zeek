@@ -33,26 +33,34 @@ function project_write_control(name: ObjectName, data: Data): string {
     else if (name?$aa_specific)
         item_id = name$aa_specific;
 
-    if (!ends_with(item_id, "$Oper"))
+    local action: string;
+    if (ends_with(item_id, "$Oper"))
+        action = "operate";
+    else if (ends_with(item_id, "$SBOw"))
+        action = "select_with_value";
+    else if (ends_with(item_id, "$Cancel"))
+        action = "cancel";
+    else
         return "";
 
+    local has_check = action != "cancel";
+    local required: count = has_check ? 6 : 5;
     local members = data$structure;
-    if (|members| != 6 && |members| != 7)
+    if (|members| != required && |members| != required + 1)
         return "";
 
-    local origin_index = |members| - 5;
+    local origin_index = |members| - required + 1;
     local origin = members[origin_index];
     local sequence = members[origin_index + 1];
     local test = members[origin_index + 3];
-    local check = members[origin_index + 4];
     if (!origin?$structure || |origin$structure| < 2 ||
         !origin$structure[0]?$integer || !origin$structure[1]?$octet_string ||
         !sequence?$unsigned || sequence$unsigned < 0 || sequence$unsigned > 4294967295 ||
-        !test?$boolean || !check?$bit_string)
+        !test?$boolean)
         return "";
 
     local fields = vector(
-        "\"action\":\"operate\"",
+        "\"action\":" + to_json(action),
         "\"ctlVal\":" + bounded_data_to_string(members[0]),
         "\"origin\":" + project_control_origin(origin$structure[0]$integer, origin$structure[1]$octet_string),
         "\"ctlNum\":" + to_json(sequence$unsigned),
@@ -62,9 +70,15 @@ function project_write_control(name: ObjectName, data: Data): string {
     if (origin_index == 2)
         fields[|fields|] = "\"operTm\":" + bounded_data_to_string(members[1]);
 
-    # asn1c clears unused bits in the final octet during BER decoding.
-    local flags = |check$bit_string| == 0 ? 0 : bytestring_to_count(check$bit_string[0:1]);
-    fields[|fields|] = "\"check\":{\"interlockcheck\":" + to_json(flags >= 128) +
-                       ",\"synchrocheck\":" + to_json(flags % 128 >= 64) + "}";
+    if (has_check) {
+        local check = members[origin_index + 4];
+        if (!check?$bit_string)
+            return "";
+
+        # asn1c clears unused bits in the final octet during BER decoding.
+        local flags = |check$bit_string| == 0 ? 0 : bytestring_to_count(check$bit_string[0:1]);
+        fields[|fields|] = "\"check\":{\"interlockcheck\":" + to_json(flags >= 128) +
+                           ",\"synchrocheck\":" + to_json(flags % 128 >= 64) + "}";
+    }
     return "{" + join_string_vec(fields, ",") + "}";
 }
