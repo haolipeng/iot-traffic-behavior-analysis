@@ -30,6 +30,7 @@ export {
         truncation_reason: string &optional;
         write_request: Write_Request &optional;
         write_response: Write_Response &optional;
+        name_list_request: GetNameList_Request &optional;
     };
 
     ## Identify the service selected by a decoded MMS PDU.

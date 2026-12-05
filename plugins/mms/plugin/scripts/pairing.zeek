@@ -61,8 +61,12 @@ event observe_call(c: connection, direction: string, pdu: MMSpdu, pdu_seq: count
         local request = pdu$confirmed_RequestPDU$confirmedServiceRequest;
         remember_call(c, direction, metadata$invoke_id, metadata$service,
                       request, pdu_seq);
-        if (log_pdu && request?$write)
-            metadata$write_request = request$write;
+        if (log_pdu) {
+            if (request?$write)
+                metadata$write_request = request$write;
+            else if (request?$getNameList)
+                metadata$name_list_request = request$getNameList;
+        }
     }
     else if (pdu?$confirmed_ResponsePDU || pdu?$confirmed_ErrorPDU) {
         local service = pdu?$confirmed_ErrorPDU ? "" : metadata$service;

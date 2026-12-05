@@ -26,9 +26,41 @@ export {
         write_results: string &log &optional;
         write_variable_list: string &log &optional;
         write_item_count_mismatch: bool &log &optional;
+        name_list_request: string &log &optional;
     };
 
     global log_mms_pdu: event(rec: PDURecord);
+}
+
+const name_list_object_classes: vector of string = vector(
+    "named_variable", "scattered_access", "named_variable_list", "named_type",
+    "semaphore", "event_condition", "event_action", "event_enrollment",
+    "journal", "domain", "program_invocation", "operator_station"
+);
+
+function project_name_list_request(request: GetNameList_Request): string {
+    local fields: record {
+        object_class: string &optional;
+        object_scope: string &optional;
+        domain: string &optional;
+        continue_after: string &optional;
+    };
+    if (request$extendedObjectClass?$objectClass) {
+        local id = enum_to_int(request$extendedObjectClass$objectClass);
+        fields$object_class = id >= 0 && id < |name_list_object_classes| ?
+                              name_list_object_classes[id] : "unknown";
+    }
+    if (request$objectScope?$domainSpecific) {
+        fields$object_scope = "domain_specific";
+        fields$domain = request$objectScope$domainSpecific;
+    }
+    else if (request$objectScope?$vmdSpecific)
+        fields$object_scope = "vmd_specific";
+    else if (request$objectScope?$aaSpecific)
+        fields$object_scope = "aa_specific";
+    if (request?$continueAfter)
+        fields$continue_after = request$continueAfter;
+    return to_json(fields);
 }
 
 event zeek_init() &priority=5 {
@@ -71,5 +103,7 @@ event pdu_decoded(c: connection, direction: string, pdu_seq: count, ts: time,
     }
     if (metadata?$write_response)
         rec$write_results = project_write_response(metadata$write_response);
+    if (metadata?$name_list_request)
+        rec$name_list_request = project_name_list_request(metadata$name_list_request);
     Log::write(LOG_PDU, rec);
 }
