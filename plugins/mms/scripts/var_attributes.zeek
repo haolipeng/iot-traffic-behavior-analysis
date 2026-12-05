@@ -29,6 +29,10 @@ export {
         success:    bool     &log;
         diag:       string   &log &optional;
         pdu_seq: count &log &optional;
+        pdu_type: string &log &optional;
+        object_scope: string &log &optional;
+        object_domain: string &log &optional;
+        object_item: string &log &optional;
     };
 
     # 声明日志 event，供 zeek_init 里 Log::create_stream 的 $ev 绑定（不是 MMS 协议事件）：
@@ -40,92 +44,81 @@ export {
     const log_var_attributes: bool = T &redef;
 }
 
-event zeek_init() &priority=5
-{
-    # Log::create_stream 注册一条日志流，三个参数含义如下：
-    #   $columns — 这条日志有哪些列（用上面的 VAA 定义）
-    #   $path     — 输出到哪个文件（mms_var_attributes.log）
-    #   $ev       — 每次 Log::write 写日志时，Zeek 先触发哪个 event，再落盘
-    mms_create_detail_stream(mms::LOG_VAA, [$columns = VAA, $ev = log_mms_var_attributes, $path="mms_var_attributes"]);
+event zeek_init() &priority=5 {
+    Log::create_stream(LOG_VAA, [$columns=VAA, $ev=log_mms_var_attributes, $path="mms_var_attributes"]);
+    if (!log_pdu) {
+        local filter = Log::get_filter(LOG_VAA, "default");
+        filter$exclude = set("pdu_seq", "pdu_type", "object_scope", "object_domain", "object_item");
+        Log::add_filter(LOG_VAA, filter);
+    }
 }
 
-# =====================================================================
-# 监听 events.zeek 的配对级事件 VariableAccessAttributes
-# （GetVariableAccessAttributes 请求与响应按 invokeID 配对后）→ mms_var_attributes.log
-# =====================================================================
-event VariableAccessAttributes(c: connection, direction: string, invokeID: int, request: GetVariableAccessAttributes_Request, response: GetVariableAccessAttributes_Response, pdu_seq: count) {
-
-    if(!log_var_attributes) return;
-
-    local object_fields = mms_object_path_fields(request$name);
-    local common_fields = mms_log_common_fields(c, direction, invokeID, mms_result_fields());
-
-    # 组装日志记录（成功）：变量名来自请求，类型说明来自响应
+function var_attributes_record(c: connection, direction: string, invoke_id: int,
+                               request: GetVariableAccessAttributes_Request, pdu_seq: count,
+                               pdu_type: string, result: MMS_ResultFields): VAA {
+    local fields = mms_log_common_fields(c, direction, invoke_id, result);
     local rec: VAA = [
-        $ts=common_fields$ts,
-        $uid=common_fields$uid,
-        $id=common_fields$id,
-        $src_ip=common_fields$src_ip,
-        $dst_ip=common_fields$dst_ip,
-        $src_port=common_fields$src_port,
-        $dst_port=common_fields$dst_port,
-        $direction=common_fields$direction,
-        $invoke_id=common_fields$invoke_id,
-        $operation="get_variable_access_attributes",
-        $object_path=object_fields$object_path,
-        $result=common_fields$result,
-        $error_code=common_fields$error_code,
-        $parse_status=common_fields$parse_status,
-        $parse_error=common_fields$parse_error,
-        $variable=objectName_to_string(request$name),
-        $attributes=typeSpecification_to_string(response$typeSpecification, objectName_to_string(request$name)),
-        $success=common_fields$success
+        $ts=fields$ts, $uid=fields$uid, $id=fields$id,
+        $src_ip=fields$src_ip, $dst_ip=fields$dst_ip, $src_port=fields$src_port, $dst_port=fields$dst_port,
+        $direction=fields$direction, $invoke_id=fields$invoke_id, $operation="get_variable_access_attributes",
+        $object_path="<unknown>", $result=fields$result, $error_code=fields$error_code,
+        $parse_status=fields$parse_status, $parse_error=fields$parse_error,
+        $variable="<unknown>", $success=fields$success
     ];
-
-    if (pdu_seq > 0)
+    if (fields?$diag)
+        rec$diag = fields$diag;
+    if (request?$name) {
+        local name = request$name;
+        rec$object_path = mms_object_path_fields(name)$object_path;
+        rec$variable = objectName_to_string(name);
+        if (name?$domain_specific) {
+            rec$object_scope = "domain_specific";
+            rec$object_domain = name$domain_specific$domainId;
+            rec$object_item = name$domain_specific$itemId;
+        }
+        else if (name?$vmd_specific) {
+            rec$object_scope = "vmd_specific";
+            rec$object_item = name$vmd_specific;
+        }
+        else if (name?$aa_specific) {
+            rec$object_scope = "aa_specific";
+            rec$object_item = name$aa_specific;
+        }
+    }
+    if (pdu_seq > 0) {
         rec$pdu_seq = pdu_seq;
+        rec$pdu_type = pdu_type;
+    }
+    return rec;
+}
 
+event getVariableAccessAttributesRequest(c: connection, direction: string, invokeID: int,
+                                        request: GetVariableAccessAttributes_Request, pdu_seq: count) {
+    if (log_var_attributes && log_pdu && pdu_seq > 0)
+        Log::write(LOG_VAA, var_attributes_record(c, direction, invokeID, request, pdu_seq,
+                                                 "confirmed_request", mms_result_fields("not_applicable")));
+}
+
+event VariableAccessAttributes(c: connection, direction: string, invokeID: int,
+                               request: GetVariableAccessAttributes_Request,
+                               response: GetVariableAccessAttributes_Response, pdu_seq: count) {
+    if (!log_var_attributes)
+        return;
+
+    local rec = var_attributes_record(c, direction, invokeID, request, pdu_seq,
+                                      "confirmed_response", mms_result_fields());
+    rec$attributes = typeSpecification_to_string(response$typeSpecification, rec$variable);
     Log::write(LOG_VAA, rec);
 }
 
-# GetVariableAccessAttributes 失败（confirmed 错误与缓存请求配对后触发）
-event VariableAccessAttributesError(c: connection, direction: string, invokeID: int, request: GetVariableAccessAttributes_Request, response: Confirmed_ErrorPDU, pdu_seq: count) {
+event VariableAccessAttributesError(c: connection, direction: string, invokeID: int,
+                                    request: GetVariableAccessAttributes_Request,
+                                    response: Confirmed_ErrorPDU, pdu_seq: count) {
+    if (!log_var_attributes)
+        return;
 
-    if(!log_var_attributes) return;
-
-    local object_fields = mms_object_path_fields(request$name);
     local diag = errorClass_to_string(response$serviceError);
-    local common_fields = mms_log_common_fields(
-        c,
-        direction,
-        invokeID,
-        mms_result_fields("failure", mms_service_error_code(diag), diag)
-    );
-
-    # 组装日志记录（失败），diag 为服务错误码
-    local rec: VAA = [
-        $ts=common_fields$ts,
-        $uid=common_fields$uid,
-        $id=common_fields$id,
-        $src_ip=common_fields$src_ip,
-        $dst_ip=common_fields$dst_ip,
-        $src_port=common_fields$src_port,
-        $dst_port=common_fields$dst_port,
-        $direction=common_fields$direction,
-        $invoke_id=common_fields$invoke_id,
-        $operation="get_variable_access_attributes",
-        $object_path=object_fields$object_path,
-        $result=common_fields$result,
-        $error_code=common_fields$error_code,
-        $parse_status=common_fields$parse_status,
-        $parse_error=common_fields$parse_error,
-        $variable=objectName_to_string(request$name),
-        $success=common_fields$success,
-        $diag=common_fields$diag
-    ];
-
-    if (pdu_seq > 0)
-        rec$pdu_seq = pdu_seq;
-
-    Log::write(LOG_VAA, rec);
+    local result = mms_result_fields("failure", mms_service_error_code(diag), diag);
+    Log::write(LOG_VAA, var_attributes_record(c, direction, invokeID, request, pdu_seq,
+                                             "confirmed_error", result));
 }
