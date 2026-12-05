@@ -292,6 +292,11 @@ def zeek_json(value):
     return json.loads(unescaped)
 
 
+def control_data(control, decode_data):
+    return {key: decode_data(value) if key in ("ctlVal", "operTm", "T") else value
+            for key, value in control.items()}
+
+
 def compare_write(record, pdu, metadata):
     if pdu["pdu_type"] == "confirmed_response":
         field = "write_results"
@@ -305,8 +310,6 @@ def compare_write(record, pdu, metadata):
         expected = []
         for item in pdu.get(field, []):
             result = {}
-            if "control" in item:
-                return dict(record, status="unsupported_projection", detail="IEC 61850 control write")
             if "variable" in item:
                 result["object"] = object_path(item["variable"])
                 if "canonical" in item["variable"]:
@@ -314,7 +317,9 @@ def compare_write(record, pdu, metadata):
             for key in ("alternate_access", "alternate_path", "alternate_access_truncated"):
                 if key in item:
                     result[key] = item[key]
-            if "data" in item:
+            if "control" in item:
+                result["control"] = control_data(item["control"], source_data)
+            elif "data" in item:
                 data = item["data"]
                 result["data"] = source_data(data)
                 if "canonical" in data:
@@ -325,7 +330,10 @@ def compare_write(record, pdu, metadata):
 
         actual = zeek_json(metadata[field]) if metadata.get(field, "-") != "-" else None
         for item in actual or []:
-            if "data" in item:
+            if "control" in item:
+                item["control"] = control_data(item["control"], zeek_data)
+                item.pop("data", None)
+            elif "data" in item:
                 item["data"] = zeek_data(item["data"])
             if "value_canonical" in item:
                 item["value_canonical"] = comparable_canonical(item["value_canonical"])

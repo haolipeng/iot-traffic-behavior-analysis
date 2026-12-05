@@ -1,4 +1,4 @@
-@load ./var_access
+@load ./control_projection
 
 module mms;
 
@@ -167,7 +167,12 @@ function project_write_request(request: Write_Request): WriteProjection {
         if (i in request$listOfData) {
             local data = request$listOfData[i];
             fields[|fields|] = "\"data\":" + bounded_data_to_string(data);
-            if (variable_count == 1 && value_count == 1 && have_object) {
+            local control = "";
+            if (have_object && variable_count == value_count)
+                control = project_write_control(name, data);
+            if (control != "")
+                fields[|fields|] = "\"control\":" + control;
+            else if (variable_count == 1 && value_count == 1 && have_object) {
                 fields[|fields|] = "\"object_canonical\":" + to_json(write_object_canonical(name));
                 local canonical = write_value_canonical(data);
                 fields[|fields|] = canonical == "" ? "\"parse_status\":\"unsupported\"" :
