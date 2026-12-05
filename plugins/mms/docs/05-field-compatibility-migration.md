@@ -53,3 +53,7 @@ Read PDU 的 `result_count` 表示保留的 AccessResult 数量。超过 256 项
 GetNameList 的 `name_list_request` 记录对象类、范围、域和适用的分页起点。`name_list_response` 按线序保留最多 128 个名称，重复项占据原来的位置。`identifier_count` 是保留数，`observed_identifier_count` 统计遇到首个无效标识符前的有效名称，包含因上限省略的名称。空列表记录 `identifiers: []`，缺少列表时省略该字段。`more_follows` 省略时取默认值 true，`more_follows_present` 标明线上是否携带该字段。`name_list_parse_error` 记录首个解析错误。列表截断和分页状态独立。
 
 逐 PDU 日志可记录只有请求或只有响应的 GetNameList。已识别为 MMS 的表示层上下文中，单个定长 PDV 的内部 BER 损坏时，开启逐 PDU 日志可保留响应诊断。旧 `mms_name_list.log` 仍由正常解码的配对事件产生。
+
+开启逐 PDU 日志时，`mms_var_attributes.log` 按 `pdu_seq` 记录 GetVariableAccessAttributes 的请求与响应。请求项记录对象作用域、域和名称。可信调用关联为响应保留同一个对象。响应记录 `mms_deletable`、`type_description` 和 JSON 类型树。树按线序保留结构成员与数组元素类型，保留成员名的缺省、数组长度及类型参数。树的上限为 16 层嵌套、每结构 128 个成员和总共 4096 个节点。
+
+类型解析失败时，`type_parse_error` 保留诊断，`parse_status=partial`，并保留已解析的 `mms_deletable`。对于源端拒绝的 primitive [1] 可选地址编码，`source_type_limit=primitive_optional_address`。关闭逐 PDU 日志时，变量属性日志继续使用原有的配对行和字段。

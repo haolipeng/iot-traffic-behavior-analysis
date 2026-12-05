@@ -27,8 +27,48 @@ export {
         name_list_parse_error: string &optional;
     };
 
+    type VariableTypeName: record {
+        scope: string;
+        domain: string &optional;
+        item: string;
+    };
+
+    type VariableTypeDescription: record {
+        kind: string;
+    };
+    type VariableTypeComponent: record {
+        name: string &optional;
+        _type: VariableTypeDescription;
+    };
+    type VariableTypeComponents: vector of VariableTypeComponent;
+    redef record VariableTypeDescription += {
+        type_name: VariableTypeName &optional;
+        number_of_elements: count &optional;
+        element_type: VariableTypeDescription &optional;
+        components: VariableTypeComponents &optional;
+        bit_length: int &optional;
+        size: int &optional;
+        width: count &optional;
+        digits: count &optional;
+        format_width: count &optional;
+        exponent_width: count &optional;
+    };
+
+    type VariableAttributesProjection: record {
+        mms_deletable: bool;
+        type_description: string &optional;
+        type_description_tree: VariableTypeDescription &optional;
+        type_parse_error: string &optional;
+        source_type_limit: string &optional;
+    };
+
+    redef record GetVariableAccessAttributes_Response += {
+        has_pdu_projection: bool &default=F;
+    };
+
     redef record MMSpdu += {
         name_list_response: NameListResponseProjection &optional;
+        var_attributes_response: VariableAttributesProjection &optional;
     };
 
     type ServiceMetadata: record {
@@ -47,6 +87,9 @@ export {
         write_response: Write_Response &optional;
         name_list_request: GetNameList_Request &optional;
         name_list_response: NameListResponseProjection &optional;
+        var_attributes_response: VariableAttributesProjection &optional;
+        var_attributes_request: GetVariableAccessAttributes_Request &optional;
+        var_attributes_decoded: GetVariableAccessAttributes_Response &optional;
     };
 
     ## Identify the service selected by a decoded MMS PDU.
@@ -264,9 +307,12 @@ function service_metadata(pdu: MMSpdu): ServiceMetadata {
     }
     if (pdu?$confirmed_ResponsePDU) {
         local response = pdu$confirmed_ResponsePDU;
-        return [$pdu_type="confirmed_response", $invoke_id=response$invokeID,
-                $service=pdu?$name_list_response ? "get_name_list" :
-                         selected_service(record_fields(response$confirmedServiceResponse))];
+        local service = selected_service(record_fields(response$confirmedServiceResponse));
+        if (pdu?$name_list_response)
+            service = "get_name_list";
+        else if (pdu?$var_attributes_response)
+            service = "get_variable_access_attributes";
+        return [$pdu_type="confirmed_response", $invoke_id=response$invokeID, $service=service];
     }
     if (pdu?$unconfirmed_PDU)
         return [$pdu_type="unconfirmed",
@@ -308,6 +354,9 @@ event mms::mms_pdu(c: connection, is_orig: bool, pdu: MMSpdu) {
     ++c$mms_pdu_seq;
     local pdu_seq = c$mms_pdu_seq;
     local metadata = service_metadata(pdu);
+    if (pdu?$var_attributes_response && pdu?$confirmed_ResponsePDU &&
+        pdu$confirmed_ResponsePDU$confirmedServiceResponse?$getVariableAccessAttributes)
+        pdu$confirmed_ResponsePDU$confirmedServiceResponse$getVariableAccessAttributes$has_pdu_projection = T;
     # Keep observation, business dispatch and retirement in the same queue.
     if (log_pdu || pdu?$confirmed_RequestPDU)
         event observe_call(c, direction, pdu, pdu_seq, network_time(), metadata);

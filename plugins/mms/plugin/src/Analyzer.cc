@@ -1,4 +1,6 @@
 #include "Analyzer.h"
+#include "BerField.h"
+#include "VariableAttributes.h"
 #include "Plugin.h"
 #include "process.h"
 #include "events.bif.h"
@@ -17,54 +19,30 @@ namespace {
 
 constexpr size_t name_list_identifier_limit = 128;
 
-struct BerField {
-    unsigned char tag;
-    std::string_view value;
+using detail::BerField;
+using detail::next_field;
+
+struct ConfirmedResponseFields {
+    uint32_t invoke_id;
+    BerField service;
 };
 
-bool next_field(std::string_view& bytes, BerField& field) {
-    ber_tlv_tag_t tag;
-    const auto tag_size = ber_fetch_tag(bytes.data(), bytes.size(), &tag);
-    if (tag_size <= 0 || static_cast<size_t>(tag_size) >= bytes.size())
-        return false;
-
-    const auto first = static_cast<unsigned char>(bytes.front());
-    auto tail = bytes.substr(tag_size);
-    ber_tlv_len_t length;
-    const auto length_size = ber_fetch_length(first & 0x20, tail.data(), tail.size(), &length);
-    if (length_size <= 0 || length < 0 || static_cast<unsigned char>(tail.front()) == 0x80)
-        return false;
-
-    tail.remove_prefix(length_size);
-    if (static_cast<size_t>(length) > tail.size())
-        return false;
-    field = {first, tail.substr(0, length)};
-    bytes = tail.substr(length);
-    return true;
-}
-
-struct NameListResponse {
-    uint32_t invoke_id = 0;
-    IntrusivePtr<RecordVal> projection;
-};
-
-// Inspect only a confirmed GetNameList response with validated outer boundaries.
-// The ASN.1 decoder remains responsible for the ordinary service events.
-NameListResponse inspect_name_list_response(std::string_view bytes) {
+std::optional<ConfirmedResponseFields> read_confirmed_response(std::string_view bytes) {
     BerField outer;
     BerField invoke;
     BerField service;
     if (!next_field(bytes, outer) || outer.tag != 0xa1 ||
-        !next_field(outer.value, invoke) || invoke.tag != 0x02 || invoke.value.empty() ||
-        invoke.value.size() > 5 || static_cast<unsigned char>(invoke.value.front()) >= 128 ||
-        (invoke.value.size() == 5 && invoke.value.front() != 0) ||
-        !next_field(outer.value, service) || service.tag != 0xa1)
-        return {};
+        !next_field(outer.value, invoke) || invoke.tag != 0x02 ||
+        !next_field(outer.value, service))
+        return std::nullopt;
 
-    NameListResponse result;
-    for (unsigned char byte : invoke.value)
-        result.invoke_id = (result.invoke_id << 8) | byte;
+    const auto invoke_id = detail::read_unsigned32(invoke.value);
+    if (!invoke_id)
+        return std::nullopt;
+    return ConfirmedResponseFields{*invoke_id, service};
+}
 
+IntrusivePtr<RecordVal> inspect_name_list_response(std::string_view service) {
     auto identifiers = make_intrusive<VectorVal>(id::find_type<VectorType>("string_vec"));
     bool found_list = false;
     bool identifier_error = false;
@@ -77,9 +55,9 @@ NameListResponse inspect_name_list_response(std::string_view bytes) {
             error = message;
     };
 
-    while (!service.value.empty()) {
+    while (!service.empty()) {
         BerField item;
-        if (!next_field(service.value, item)) {
+        if (!next_field(service, item)) {
             report("invalid_response_tlv");
             break;
         }
@@ -112,23 +90,23 @@ NameListResponse inspect_name_list_response(std::string_view bytes) {
     if (!found_list)
         report("missing_identifier_list");
 
-    result.projection = make_intrusive<RecordVal>(id::find_type<RecordType>("mms::NameListResponseProjection"));
+    auto projection = make_intrusive<RecordVal>(id::find_type<RecordType>("mms::NameListResponseProjection"));
     if (found_list)
-        result.projection->AssignField("identifiers", identifiers);
-    result.projection->AssignField("identifier_count", static_cast<uint64_t>(identifiers->Size()));
-    result.projection->AssignField("observed_identifier_count", observed_count);
-    result.projection->AssignField("more_follows", more_follows);
-    result.projection->AssignField("more_follows_present", more_follows_present);
+        projection->AssignField("identifiers", identifiers);
+    projection->AssignField("identifier_count", static_cast<uint64_t>(identifiers->Size()));
+    projection->AssignField("observed_identifier_count", observed_count);
+    projection->AssignField("more_follows", more_follows);
+    projection->AssignField("more_follows_present", more_follows_present);
     const bool truncated = observed_count > name_list_identifier_limit;
-    result.projection->AssignField("name_list_truncated", truncated);
+    projection->AssignField("name_list_truncated", truncated);
     if (truncated)
-        result.projection->AssignField("name_list_truncation_reason", "identifier_limit");
+        projection->AssignField("name_list_truncation_reason", "identifier_limit");
     if (error)
-        result.projection->AssignField("name_list_parse_error", error);
-    return result;
+        projection->AssignField("name_list_parse_error", error);
+    return projection;
 }
 
-IntrusivePtr<RecordVal> recover_name_list_response(uint32_t invoke_id) {
+IntrusivePtr<RecordVal> recover_confirmed_response(uint32_t invoke_id) {
     auto response = make_intrusive<RecordVal>(id::find_type<RecordType>("mms::Confirmed_ResponsePDU"));
     response->AssignField("invokeID", static_cast<int64_t>(invoke_id));
     response->AssignField("confirmedServiceResponse",
@@ -143,11 +121,26 @@ IntrusivePtr<RecordVal> recover_name_list_response(uint32_t invoke_id) {
 Analyzer::Analyzer(const char* name, zeek::Connection* c) : zeek::analyzer::Analyzer(name, c) {}
 
 void Analyzer::DeliverPacket(int len, const u_char* data, bool orig, uint64_t, const IP_Hdr*, int) {
-    NameListResponse name_list;
+    IntrusivePtr<RecordVal> projection;
+    const char* projection_field = nullptr;
+    uint32_t invoke_id = 0;
     if (len > 0 && data[0] == 0xa1) {
         const auto& setting = id::find("mms::log_pdu");
-        if (setting && setting->GetVal() && setting->GetVal()->AsBool())
-            name_list = inspect_name_list_response({reinterpret_cast<const char*>(data), static_cast<size_t>(len)});
+        if (setting && setting->GetVal() && setting->GetVal()->AsBool()) {
+            const auto response = read_confirmed_response(
+                {reinterpret_cast<const char*>(data), static_cast<size_t>(len)});
+            if (response) {
+                invoke_id = response->invoke_id;
+                if (response->service.tag == 0xa1) {
+                    projection = inspect_name_list_response(response->service.value);
+                    projection_field = "name_list_response";
+                }
+                else if (response->service.tag == 0xa6) {
+                    projection = detail::inspect_variable_attributes(response->service.value);
+                    projection_field = "var_attributes_response";
+                }
+            }
+        }
     }
 
     MMSpdu* raw = nullptr;
@@ -166,10 +159,10 @@ void Analyzer::DeliverPacket(int len, const u_char* data, bool orig, uint64_t, c
             pdu = process_MMSpdu(raw);
     }
 
-    if (name_list.projection) {
+    if (projection) {
         if (!pdu)
-            pdu = recover_name_list_response(name_list.invoke_id);
-        pdu->AsRecordVal()->AssignField("name_list_response", name_list.projection);
+            pdu = recover_confirmed_response(invoke_id);
+        pdu->AsRecordVal()->AssignField(projection_field, projection);
     }
     if (pdu)
         zeek::BifEvent::mms::enqueue_mms_pdu(this, Conn(), orig, pdu);

@@ -28,6 +28,7 @@ PDU_COLUMNS = "seq ts uid orig_h orig_p resp_h resp_p is_orig pdu_type service i
 NAME_LIST_REQUEST_FIELDS = ("object_class", "object_scope", "domain", "continue_after")
 NAME_LIST_RESPONSE_FIELDS = ("identifier_count", "more_follows", "name_list_truncated",
                              "name_list_truncation_reason", "name_list_parse_error")
+VAR_ATTRIBUTES = "get_variable_access_attributes"
 
 
 def endpoint(address, port):
@@ -63,7 +64,7 @@ def eve_pdus(path, services):
             dst = endpoint(event["dest_ip"], event["dest_port"])
             identity = event["flow_id"]
             connections[frozenset((src, dst))].add(identity)
-            service_projection = service in ("write", "get_name_list") and kind in (
+            service_projection = service in ("write", "get_name_list", VAR_ATTRIBUTES) and kind in (
                 "confirmed_request", "confirmed_response")
             if service not in services or (not service_projection and (service, kind) not in OPERATIONS.values()):
                 continue
@@ -147,6 +148,8 @@ def zeek_members(path, services, sequence_mode):
         return groups
     for line_no, row in zeek_log_rows(path):
         service, kind = OPERATIONS.get(row["operation"], (None, None))
+        if row["operation"] == VAR_ATTRIBUTES and row.get("pdu_type") in ("confirmed_request", "confirmed_response"):
+            service, kind = VAR_ATTRIBUTES, row["pdu_type"]
         if service not in services:
             continue
         orig, resp = zeek_endpoints(row)
@@ -290,10 +293,13 @@ def comparable_canonical(value):
     return value
 
 
+def zeek_unescape(value):
+    return re.sub(rb"\\x([0-9a-fA-F]{2})", lambda m: bytes.fromhex(m[1].decode()), value.encode())
+
+
 def zeek_json(value):
     # Undo the ASCII writer's byte escaping before decoding the embedded JSON.
-    unescaped = re.sub(rb"\\x([0-9a-fA-F]{2})", lambda m: bytes.fromhex(m[1].decode()), value.encode())
-    return json.loads(unescaped)
+    return json.loads(zeek_unescape(value))
 
 
 def control_data(control, decode_data):
@@ -376,6 +382,45 @@ def compare_name_list(record, pdu, metadata):
                 differences=differences)
 
 
+def compare_var_attributes(record, pdu, rows, metadata):
+    request = pdu["pdu_type"] == "confirmed_request"
+    fields = ("mms_deletable", "type_description", "type_description_tree", "type_parse_error")
+    expected = (pdu.get("variable", {}) if request else {key: pdu[key] for key in fields if key in pdu})
+    if len(rows) != 1:
+        status = "projection_missing" if not rows else "ambiguous_projection"
+        return dict(record, status=status, expected=expected)
+    _, row = rows[0]
+    if request:
+        actual = {}
+        for key in ("scope", "domain", "item"):
+            value = row[f"object_{key}"]
+            if value != "-":
+                actual[key] = "" if value == "(empty)" else zeek_unescape(value).decode(errors="replace")
+        logged_path = zeek_unescape(row["object_path"]).decode(errors="replace")
+        differences = ["object_path"] if expected and logged_path != object_path(expected) else []
+        compared = actual
+    else:
+        actual = {}
+        for key in (*fields, "source_type_limit"):
+            value = row[key]
+            if value == "-":
+                continue
+            if key == "mms_deletable":
+                actual[key] = {"T": True, "F": False}[value]
+            elif key == "type_description_tree":
+                actual[key] = zeek_json(value)
+            else:
+                actual[key] = zeek_unescape(value).decode(errors="replace")
+        differences = []
+        compared = {key: actual[key] for key in fields if key in actual}
+        if metadata.get("call_status", "-") != "-":
+            record["call_status"] = metadata["call_status"]
+    if expected != compared:
+        differences.append("var_attributes")
+    return dict(record, status="member_mismatch" if differences else "match",
+                projection="var_attributes", expected=expected, actual=actual, differences=differences)
+
+
 def pair(eve, zeek, rows, metadata):
     eve_line, flow_id, pdu, variables = eve
     seq, row_key = zeek
@@ -387,6 +432,8 @@ def pair(eve, zeek, rows, metadata):
         return compare_write(record, pdu, metadata)
     if pdu.get("service") == "get_name_list":
         return compare_name_list(record, pdu, metadata)
+    if pdu.get("service") == VAR_ATTRIBUTES:
+        return compare_var_attributes(record, pdu, rows, metadata)
     list_projection = (variables is None and pdu.get("service") == "read" and rows
                        and all("listindex" in row for _, row in rows))
     if variables is None and not list_projection:
@@ -432,6 +479,9 @@ def compare(run, services):
     rows = zeek_members(zeek_dir / "mms_var_access.log", services, sequence_mode)
     for key, members in zeek_members(zeek_dir / "mms_varlist_access.log", {"read"} & services, sequence_mode).items():
         rows[key].extend(members)
+    if VAR_ATTRIBUTES in services:
+        for key, members in zeek_members(zeek_dir / "mms_var_attributes.log", {VAR_ATTRIBUTES}, sequence_mode).items():
+            rows[key].extend(members)
     row_counts = defaultdict(int)
     for pdus in zeek.values():
         for _, row_key in pdus:
@@ -469,7 +519,8 @@ def compare(run, services):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", type=Path, help="output directory of replay-mms")
-    parser.add_argument("--service", choices=("read", "write", "information_report", "get_name_list"), action="append",
+    parser.add_argument("--service", choices=("read", "write", "information_report", "get_name_list", VAR_ATTRIBUTES),
+                        action="append",
                         help="compare only this service (repeatable, defaults to Read and InformationReport)")
     args = parser.parse_args()
     failed = False

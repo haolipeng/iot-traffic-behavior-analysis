@@ -82,6 +82,13 @@ event observe_call(c: connection, direction: string, pdu: MMSpdu, pdu_seq: count
             if (pdu?$name_list_response)
                 metadata$name_list_response = pdu$name_list_response;
             local response = pdu$confirmed_ResponsePDU$confirmedServiceResponse;
+            if (pdu?$var_attributes_response) {
+                metadata$var_attributes_response = pdu$var_attributes_response;
+                if (metadata$call_status == "matched" && call$choice?$getVariableAccessAttributes)
+                    metadata$var_attributes_request = call$choice$getVariableAccessAttributes;
+                if (response?$getVariableAccessAttributes)
+                    metadata$var_attributes_decoded = response$getVariableAccessAttributes;
+            }
             if (response?$read) {
                 local count_seen = |response$read$listOfAccessResult|;
                 metadata$truncated = count_seen > read_result_limit;

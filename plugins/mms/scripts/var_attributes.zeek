@@ -33,6 +33,11 @@ export {
         object_scope: string &log &optional;
         object_domain: string &log &optional;
         object_item: string &log &optional;
+        mms_deletable: bool &log &optional;
+        type_description: string &log &optional;
+        type_description_tree: string &log &optional;
+        type_parse_error: string &log &optional;
+        source_type_limit: string &log &optional;
     };
 
     # 声明日志 event，供 zeek_init 里 Log::create_stream 的 $ev 绑定（不是 MMS 协议事件）：
@@ -45,10 +50,17 @@ export {
 }
 
 event zeek_init() &priority=5 {
-    Log::create_stream(LOG_VAA, [$columns=VAA, $ev=log_mms_var_attributes, $path="mms_var_attributes"]);
+    local stream: Log::Stream = [$columns=VAA, $ev=log_mms_var_attributes, $path="mms_var_attributes"];
+    if (log_pdu) {
+        stream$max_field_string_bytes = 4194304;
+        stream$max_total_string_bytes = 6291456;
+    }
+    Log::create_stream(LOG_VAA, stream);
     if (!log_pdu) {
         local filter = Log::get_filter(LOG_VAA, "default");
-        filter$exclude = set("pdu_seq", "pdu_type", "object_scope", "object_domain", "object_item");
+        filter$exclude = set("pdu_seq", "pdu_type", "object_scope", "object_domain", "object_item",
+                             "mms_deletable", "type_description", "type_description_tree",
+                             "type_parse_error", "source_type_limit");
         Log::add_filter(LOG_VAA, filter);
     }
 }
@@ -102,12 +114,38 @@ event getVariableAccessAttributesRequest(c: connection, direction: string, invok
 event VariableAccessAttributes(c: connection, direction: string, invokeID: int,
                                request: GetVariableAccessAttributes_Request,
                                response: GetVariableAccessAttributes_Response, pdu_seq: count) {
-    if (!log_var_attributes)
+    if (!log_var_attributes || response$has_pdu_projection)
         return;
 
     local rec = var_attributes_record(c, direction, invokeID, request, pdu_seq,
                                       "confirmed_response", mms_result_fields());
     rec$attributes = typeSpecification_to_string(response$typeSpecification, rec$variable);
+    Log::write(LOG_VAA, rec);
+}
+
+event pdu_decoded(c: connection, direction: string, pdu_seq: count, ts: time, metadata: ServiceMetadata) {
+    if (!log_var_attributes || !metadata?$var_attributes_response)
+        return;
+
+    local request: GetVariableAccessAttributes_Request;
+    if (metadata?$var_attributes_request)
+        request = metadata$var_attributes_request;
+    local projection = metadata$var_attributes_response;
+    local result = projection?$type_parse_error ?
+                   mms_result_fields("success", "none", "", "partial", "mms_parse_error") : mms_result_fields();
+    local rec = var_attributes_record(c, direction, metadata$invoke_id, request, pdu_seq,
+                                      "confirmed_response", result);
+    rec$mms_deletable = projection$mms_deletable;
+    if (projection?$type_description) {
+        rec$type_description = projection$type_description;
+        rec$type_description_tree = to_json(projection$type_description_tree);
+    }
+    if (projection?$type_parse_error)
+        rec$type_parse_error = projection$type_parse_error;
+    if (projection?$source_type_limit)
+        rec$source_type_limit = projection$source_type_limit;
+    if (projection?$type_description && metadata?$var_attributes_decoded && metadata?$var_attributes_request)
+        rec$attributes = typeSpecification_to_string(metadata$var_attributes_decoded$typeSpecification, rec$variable);
     Log::write(LOG_VAA, rec);
 }
 
