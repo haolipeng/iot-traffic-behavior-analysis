@@ -86,6 +86,32 @@ python3 "$testing/tests/mms-service-json-directions.py" \
 
 矩阵检查器复用逐报文比对，输出输入 SHA-256、EVE 和 Zeek 日志位置及 PDU 序号。删除 Identify 回放的 JSON 日志后运行该检查，退出 `1` 并指出对应输入。目标宿主上运行插件测试时，将对应的回放目录传给 `MMS_JSON_SERVICE_REPLAYS` 可启用矩阵检查。
 
+### 调用关联和管理 PDU
+
+新版 JSON 中，可信关联的 Confirmed 响应和独立 ConfirmedError 写入 `call_status=matched`、`request_pdu_seq`，请求服务可识别时写入 `request_service`。孤立终结报文写入 `unmatched`，关联有歧义时写入 `ambiguous`，这两种状态均省略请求关联字段。独立错误保留 EVE 对应的 `error_class` 和 `error_code`。Read 响应内的失败仍在 `results[].error` 中。[#139](https://github.com/haolipeng/suricata-8.0.4-study/issues/139)
+
+管理 PDU 按类型和流向定位。Cancel 请求和响应保留原调用号，Reject 保留报文中存在的原调用号，Initiate 与 Conclude 省略调用号。Initiate 记录可见的协商整数以及 BER 服务支持位图的十六进制值。Cancel 指定样本使用构造型标签，PRES 保留原编码诊断，逐 PDU JSON 同时保留两条 Cancel 记录。
+
+用 `replay-mms --log-pdu-json` 将下列输入回放到同一父目录 `out` 下的指定子目录。前三份输入取自抓包数据集或 suricata-verify，后三份可由 `generate-call-coverage-pcaps.py` 生成。
+
+| 回放目录 | 输入 |
+| --- | --- |
+| `read-error` | `iec61850-mms/simulated/sessions/read_and_variable_access_error_session.pcap` |
+| `orphan` | `tests-industrial/mms/alerts/mms-service-anomaly-write-response-only/input.pcap` |
+| `cancel` | `iec61850-mms/simulated/edge-cases/cancel_response.pcap` |
+| `reject` | `reject.pcap` |
+| `orphan-error` | `orphan-error.pcap` |
+| `same-id` | `same-id.pcap` |
+
+```bash
+testing=plugins/mms/testing
+python3 "$testing/Scripts/generate-call-coverage-pcaps.py" \
+    "$verify_repo/util/generate_mms_service_pcaps.py" "$out/inputs"
+python3 "$testing/tests/mms-call-json-replay.py" "$testing/Scripts/compare-mms.py" "$out"
+```
+
+也可用 `MMS_CALL_JSON_REPLAYS="$out" make -C plugins/mms/testing test` 运行包含同包断言的插件测试。测试按 PDU 类型直接比较未命名的独立错误和管理记录，并验证并行启用新版 JSON 时旧版 `mms.log` 的列与内容。
+
 ## 旧版逐 PDU TSV 与业务明细
 
 `mms::log_pdu` 默认关闭。在线策略可设置 `redef mms::log_pdu = T;`，离线回放可向 `testing/Scripts/replay-mms` 传入 `--log-pdu`。开启后，每个解码进入 `mms_pdu` 事件的报文写一条 `mms_pdu.log`，记录时间、连接 UID 与端点、方向、PDU 类型、服务名和可用的调用号。
