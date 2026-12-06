@@ -40,7 +40,7 @@ std::optional<ConfirmedResponseFields> read_confirmed_response(std::string_view 
         return std::nullopt;
 
     const auto* service_start = outer.value.data();
-    if (!next_field(outer.value, service))
+    if (!next_field(outer.value, service) || (require_complete && !outer.value.empty()))
         return std::nullopt;
 
     const auto invoke_id = detail::read_unsigned32(invoke.value);
@@ -49,17 +49,18 @@ std::optional<ConfirmedResponseFields> read_confirmed_response(std::string_view 
     return ConfirmedResponseFields{*invoke_id, service, static_cast<size_t>(service_start - start)};
 }
 
-std::string normalize_empty_download_response(std::string_view bytes) {
+std::string normalize_empty_service_response(std::string_view bytes) {
     const auto response = read_confirmed_response(bytes, true);
     if (!response || !response->service.value.empty())
         return {};
 
     const auto tag = response->service.tag;
-    if (tag != 0xba && tag != 0xbc)
+    const auto service = response->service.number;
+    if ((tag & 0xe0) != 0xa0 || (service != 26 && service != 28 && service != 46 && service != 74))
         return {};
 
-    // Some captures encode these two NULL responses with the constructed
-    // bit set. Retry ASN.1 decoding with only that service tag bit cleared.
+    // The download acknowledgements, ObtainFile and FileClose responses are
+    // empty NULLs even when a capture sets the constructed bit.
     std::string normalized(bytes);
     normalized[response->service_offset] = static_cast<char>(tag & ~0x20);
     return normalized;
@@ -186,7 +187,7 @@ void Analyzer::DeliverPacket(int len, const u_char* data, bool orig, uint64_t, c
     const auto free_pdu = [](MMSpdu* pdu) { asn_DEF_MMSpdu.free_struct(&asn_DEF_MMSpdu, pdu, 0); };
     std::unique_ptr<MMSpdu, decltype(free_pdu)> decoded_pdu(raw, free_pdu);
     if (decoded.code != RC_OK && len > 0 && data[0] == 0xa1) {
-        const auto normalized = normalize_empty_download_response(
+        const auto normalized = normalize_empty_service_response(
             {reinterpret_cast<const char*>(data), static_cast<size_t>(len)});
         if (!normalized.empty()) {
             raw = nullptr;
