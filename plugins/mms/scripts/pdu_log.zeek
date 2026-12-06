@@ -281,7 +281,8 @@ function eve_information_report(info: InformationReport, rec: PDURecord) {
     rec$truncated = observed > 1024;
     rec$result_count = rec$truncated ? 1024 : observed;
     if (rec$truncated) {
-        rec$original_count = observed;
+        # EVE counts at most 1024 more AccessResults after reaching the retention limit.
+        rec$original_count = observed > 2048 ? 2048 : observed;
         rec$truncation_reason = "access_result_limit";
     }
     local report = eve_report(items, rec$result_count);
