@@ -571,6 +571,13 @@ def pair_json(left, right, logged):
                 eve_lines=[eve_line], zeek_pdus=[zeek_line])
 
 
+def observed_services(eve_path, pdu_path):
+    with eve_path.open() as stream:
+        source = {pdu["service"] for line in stream
+                  if (pdu := json.loads(line).get("iec61850_mms")) and pdu.get("service")}
+    return source | {pdu["service"] for _, pdu in json_pdu_rows(pdu_path) if pdu.get("service")}
+
+
 def compare(run, services):
     verify_run(run)
     zeek_dir = run / "zeek"
@@ -584,6 +591,10 @@ def compare(run, services):
         if json_requested and marker not in ("", "{"):
             raise ValueError("expected JSON in mms_pdu.log")
         json_mode = marker == "{" or json_requested
+    if services is None:
+        if not json_mode:
+            raise ValueError("--all-services requires per-PDU JSON")
+        services = observed_services(run / "suricata/eve.json", pdu_path)
     if services.intersection((*DOMAIN_SERVICES, *FILE_SERVICES)) and not json_mode:
         raise ValueError("domain and file comparison require per-PDU JSON")
     eve, flows = eve_pdus(run / "suricata/eve.json", services, json_mode)
@@ -644,13 +655,17 @@ def compare(run, services):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", type=Path, help="output directory of replay-mms")
-    parser.add_argument("--service", choices=("read", "write", "information_report", "get_name_list", *ATTRIBUTE_LOGS, *DOMAIN_SERVICES, *FILE_SERVICES),
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--all-services", action="store_true",
+                           help="compare every named service observed on either side of the JSON replay")
+    selection.add_argument("--service", choices=("read", "write", "information_report", "get_name_list", *ATTRIBUTE_LOGS, *DOMAIN_SERVICES, *FILE_SERVICES),
                         action="append",
                         help="compare only this service (repeatable, defaults to Read and InformationReport)")
     args = parser.parse_args()
+    services = None if args.all_services else set(args.service or ("read", "information_report"))
     failed = False
     try:
-        for result in compare(args.run, set(args.service or ("read", "information_report"))):
+        for result in compare(args.run, services):
             print(json.dumps(result, ensure_ascii=False))
             failed |= result["status"] != "match"
     except (OSError, ValueError, TypeError, KeyError) as error:

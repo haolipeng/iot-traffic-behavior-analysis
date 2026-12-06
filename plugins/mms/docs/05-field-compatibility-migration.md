@@ -28,7 +28,24 @@ V1 的目标是让现有消费者可以渐进迁移，而不是一次性切换�
 
 新消费者优先读取规范字段。旧消费者可以继续读取 `id`、`success`、`diag`，并逐步把端点查询迁移到 `src_ip`、`dst_ip`、`src_port`、`dst_port`，把结果判断迁移到 `result`，把跨日志错误聚合迁移到 `error_code`。
 
-## 逐 PDU 日志与业务明细
+## 新版逐 PDU JSON 试运行
+
+用 `mms::log_pdu=T mms::log_pdu_json=T` 显式启用新版 `mms_pdu.log`。离线回放使用 `replay-mms --log-pdu-json`，每次使用新输出目录。新版记录每个 PDU 一行，数组和嵌套对象可直接由 JSON 解析器读取。旧业务日志继续并行输出。
+
+InformationReport 默认输出摘要，完整结果用 `--mms-report-mode detail` 开启，仅查看 PDU 元数据用 `--mms-report-mode off`。用 `--mms-report-port PORT` 时，新版离线回放为两端配置相同的 TPKT 端口。
+
+```bash
+plugins/mms/testing/Scripts/replay-mms "$pcap" "$out" "$suricata_repo" "$zeek_host" "$zeek_repo" --log-pdu-json
+python3 plugins/mms/testing/Scripts/compare-mms.py "$out" --all-services
+```
+
+逐个服务验证可改用 `--service read` 等选项。比对器直接核对新版日志和 EVE，区分原生 JSON 数组、结果的类型与顺序，并用独立的 Zeek PDU 观测定位日志缺项。
+
+用 `generate-json-coverage-pcaps.py` 补齐离线回放的正例。参数依次是 Suricata 验证仓库中的 `util/generate_mms_service_pcaps.py` 和生成目录，运行环境需要 Scapy。生成器复用已有会话模板。
+
+试运行的 JSON 文件由插件脚本直接写入。默认切换前还需验证生产采集链路和日志轮转，按全覆盖矩阵核对未通过项。
+
+## 旧版逐 PDU TSV 与业务明细
 
 `mms::log_pdu` 默认关闭。在线策略可设置 `redef mms::log_pdu = T;`，离线回放可向 `testing/Scripts/replay-mms` 传入 `--log-pdu`。开启后，每个解码进入 `mms_pdu` 事件的报文写一条 `mms_pdu.log`，记录时间、连接 UID 与端点、方向、PDU 类型、服务名和可用的调用号。
 

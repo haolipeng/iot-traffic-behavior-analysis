@@ -2,8 +2,10 @@
 # @TEST-REQUIRES: test -n "$MMS_JSON_SYNTHETIC_REPLAYS"
 # @TEST-EXEC: python3 %INPUT "$PACKAGE/../testing/Scripts/compare-mms.py" "$MMS_JSON_SYNTHETIC_REPLAYS"
 
+import json
 from pathlib import Path
 import runpy
+import subprocess
 import sys
 
 comparator, directory = map(Path, sys.argv[1:])
@@ -38,3 +40,10 @@ row, = compare(directory / "mms-expect-service-report-unsupported-vas", {"inform
 assert row["status"] == "match"
 assert row["actual"]["variable_access_unsupported_tag"] == 2
 assert not {"variables", "variable_list_name"} & row["actual"].keys()
+
+result = subprocess.run(
+    [sys.executable, str(comparator), str(directory / "mms-expect-service-upload-segment"), "--all-services"],
+    capture_output=True, text=True,
+)
+assert result.returncode == 0, (result.stdout, result.stderr)
+assert {line["service"] for line in map(json.loads, result.stdout.splitlines())} == {"upload_segment"}
