@@ -1,0 +1,69 @@
+"""Check call association and error projection in same-capture JSON replays."""
+# @TEST-REQUIRES: test -n "$MMS_CALL_JSON_REPLAYS"
+# @TEST-EXEC: python3 %INPUT "$PACKAGE/../testing/Scripts/compare-mms.py" "$MMS_CALL_JSON_REPLAYS"
+
+import json
+from pathlib import Path
+import runpy
+import sys
+
+
+def load_run(run):
+    with (run / "suricata/eve.json").open() as eve:
+        source = [(event, event["iec61850_mms"]) for line in eve
+                  if "iec61850_mms" in (event := json.loads(line))]
+    with (run / "zeek/mms_pdu.log").open() as target:
+        return source, [json.loads(line) for line in target]
+
+
+def check_call(source, target, kind, invoke, direction):
+    (event, expected), = [(event, row) for event, row in source
+                          if row["pdu_type"] == kind and row.get("invoke_id") == invoke]
+    actual, = [row for row in target if row["pdu_type"] == kind and row.get("invoke_id") == invoke]
+    conn = actual["id"]
+    orig = (conn["orig_h"], conn["orig_p"]["port"])
+    resp = (conn["resp_h"], conn["resp_p"]["port"])
+    endpoints = orig, resp
+    if direction == "resp_to_orig":
+        endpoints = resp, orig
+    assert actual["direction"] == direction, actual
+    assert endpoints == ((event["src_ip"], event["src_port"]), (event["dest_ip"], event["dest_port"])), actual
+    return expected, actual
+
+
+def check_error_calls(root):
+    source, target = load_run(root / "read-error")
+    expected, error = check_call(source, target, "confirmed_error", 303731, "resp_to_orig")
+    _, request = check_call(source, target, "confirmed_request", 303731, "orig_to_resp")
+    assert "service" not in expected and "service" not in error, error
+    assert error["uid"] == request["uid"] and error["call_status"] == "matched", error
+    assert error["request_pdu_seq"] == request["pdu_seq"], error
+    assert error["request_service"] == request["service"] == "get_variable_access_attributes", error
+    for key, value in {"error_class": "access", "error_code": "object-non-existent"}.items():
+        assert expected[key] == value and error.get(key) == value, (key, expected, error)
+
+    expected, response = check_call(source, target, "confirmed_response", 303732, "resp_to_orig")
+    _, request = check_call(source, target, "confirmed_request", 303732, "orig_to_resp")
+    assert response["uid"] == request["uid"] and response["call_status"] == "matched", response
+    assert response["request_pdu_seq"] == request["pdu_seq"], response
+    assert response["service"] == "read" and "error_class" not in response and "error_code" not in response
+    assert response["results"] == expected["results"] == [
+        {"success": False, "error": {"code": 10, "name": "object-non-existent"}},
+    ], response
+
+
+def check_orphan_write(root):
+    source, target = load_run(root / "orphan")
+    expected, response = check_call(source, target, "confirmed_response", 1, "resp_to_orig")
+    assert response["service"] == "write" and response["call_status"] == "unmatched", response
+    assert "request_pdu_seq" not in response and "request_service" not in response, response
+    assert response["write_results"] == expected["write_results"] == [{"success": True}], response
+
+
+if __name__ == "__main__":
+    comparator, root = map(Path, sys.argv[1:])
+    verify_run = runpy.run_path(str(comparator))["verify_run"]
+    for name in ("read-error", "orphan"):
+        verify_run(root / name)
+    check_error_calls(root)
+    check_orphan_write(root)
