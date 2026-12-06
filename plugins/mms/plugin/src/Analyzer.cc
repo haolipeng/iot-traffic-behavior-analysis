@@ -23,18 +23,19 @@ constexpr size_t name_list_identifier_limit = 128;
 using detail::BerField;
 using detail::next_field;
 
-struct ConfirmedResponseFields {
+struct ConfirmedFields {
     uint32_t invoke_id;
     BerField service;
     size_t service_offset;
 };
 
-std::optional<ConfirmedResponseFields> read_confirmed_response(std::string_view bytes, bool require_complete = false) {
+std::optional<ConfirmedFields> read_confirmed_fields(std::string_view bytes, unsigned char pdu_tag,
+                                                     bool require_complete = false) {
     const auto* start = bytes.data();
     BerField outer;
     BerField invoke;
     BerField service;
-    if (!next_field(bytes, outer) || outer.tag != 0xa1 ||
+    if (!next_field(bytes, outer) || outer.tag != pdu_tag ||
         (require_complete && !bytes.empty()) ||
         !next_field(outer.value, invoke) || invoke.tag != 0x02)
         return std::nullopt;
@@ -46,23 +47,33 @@ std::optional<ConfirmedResponseFields> read_confirmed_response(std::string_view 
     const auto invoke_id = detail::read_unsigned32(invoke.value);
     if (!invoke_id)
         return std::nullopt;
-    return ConfirmedResponseFields{*invoke_id, service, static_cast<size_t>(service_start - start)};
+    return ConfirmedFields{*invoke_id, service, static_cast<size_t>(service_start - start)};
 }
 
-std::string normalize_empty_service_response(std::string_view bytes) {
-    const auto response = read_confirmed_response(bytes, true);
-    if (!response || !response->service.value.empty())
+std::string normalize_constructed_service(std::string_view bytes) {
+    if (bytes.empty())
+        return {};
+    const auto pdu_tag = static_cast<unsigned char>(bytes.front());
+    if (pdu_tag != 0xa0 && pdu_tag != 0xa1)
+        return {};
+    const auto pdu = read_confirmed_fields(bytes, pdu_tag, true);
+    if (!pdu || (pdu->service.tag & 0xe0) != 0xa0)
         return {};
 
-    const auto tag = response->service.tag;
-    const auto service = response->service.number;
-    if ((tag & 0xe0) != 0xa0 || (service != 26 && service != 28 && service != 46 && service != 74))
+    const auto service = pdu->service.number;
+    if (pdu_tag == 0xa1) {
+        // Download acknowledgements, ObtainFile and FileClose responses.
+        if ((service != 26 && service != 28 && service != 46 && service != 74) ||
+            !pdu->service.value.empty())
+            return {};
+    }
+    else if ((service != 73 && service != 74) || !detail::read_unsigned32(pdu->service.value))
         return {};
 
-    // The download acknowledgements, ObtainFile and FileClose responses are
-    // empty NULLs even when a capture sets the constructed bit.
+    // These services are primitive even when a capture sets the constructed
+    // bit. Retry normal ASN.1 decoding with only that bit cleared.
     std::string normalized(bytes);
-    normalized[response->service_offset] = static_cast<char>(tag & ~0x20);
+    normalized[pdu->service_offset] = static_cast<char>(pdu->service.tag & ~0x20);
     return normalized;
 }
 
@@ -164,8 +175,8 @@ void Analyzer::DeliverPacket(int len, const u_char* data, bool orig, uint64_t, c
     if (len > 0 && data[0] == 0xa1) {
         const auto& setting = id::find("mms::log_pdu");
         if (setting && setting->GetVal() && setting->GetVal()->AsBool()) {
-            const auto response = read_confirmed_response(
-                {reinterpret_cast<const char*>(data), static_cast<size_t>(len)});
+            const auto response = read_confirmed_fields(
+                {reinterpret_cast<const char*>(data), static_cast<size_t>(len)}, 0xa1);
             if (response) {
                 invoke_id = response->invoke_id;
                 if (response->service.tag == 0xa1) {
@@ -186,8 +197,8 @@ void Analyzer::DeliverPacket(int len, const u_char* data, bool orig, uint64_t, c
     auto decoded = ber_decode(nullptr, &asn_DEF_MMSpdu, reinterpret_cast<void**>(&raw), data, len);
     const auto free_pdu = [](MMSpdu* pdu) { asn_DEF_MMSpdu.free_struct(&asn_DEF_MMSpdu, pdu, 0); };
     std::unique_ptr<MMSpdu, decltype(free_pdu)> decoded_pdu(raw, free_pdu);
-    if (decoded.code != RC_OK && len > 0 && data[0] == 0xa1) {
-        const auto normalized = normalize_empty_service_response(
+    if (decoded.code != RC_OK && len > 0) {
+        const auto normalized = normalize_constructed_service(
             {reinterpret_cast<const char*>(data), static_cast<size_t>(len)});
         if (!normalized.empty()) {
             raw = nullptr;

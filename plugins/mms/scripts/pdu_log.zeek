@@ -221,6 +221,8 @@ function eve_file_request(req: ConfirmedServiceRequest, rec: PDURecord) {
     }
     else if (req?$fileRead && req$fileRead >= 0)
         rec$file_frsm_id = to_count(fmt("%d", req$fileRead));
+    else if (req?$fileClose && req$fileClose >= 0)
+        rec$file_frsm_id = to_count(fmt("%d", req$fileClose));
 }
 
 function eve_file_response(resp: ConfirmedServiceResponse, rec: PDURecord) {

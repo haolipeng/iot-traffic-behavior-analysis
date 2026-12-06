@@ -27,7 +27,7 @@ namespace zeek::plugin::pres {
 
             void parse_context_list(IntrusivePtr<RecordVal>);
             void forward(IntrusivePtr<RecordVal>, bool);
-            void forward_name_list_diagnostic(int len, const u_char* data, bool orig);
+            void forward_mms_diagnostic(int len, const u_char* data, bool orig);
             void forward_payload(const std::string& oid, int len, const u_char* data, bool orig);
             
     };

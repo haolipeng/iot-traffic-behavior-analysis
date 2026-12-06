@@ -128,7 +128,7 @@ void PRES_Analyzer::DeliverPacket(int len, const u_char* data, bool orig,
 
     if (!pdu) {
         if (sess_state == DATA_TRANSFER)
-            forward_name_list_diagnostic(len, data, orig);
+            forward_mms_diagnostic(len, data, orig);
         return;
     }
 
@@ -260,7 +260,7 @@ void PRES_Analyzer::forward(IntrusivePtr<RecordVal> user_data, bool orig) {
     }
 }
 
-void PRES_Analyzer::forward_name_list_diagnostic(int len, const u_char* data, bool orig) {
+void PRES_Analyzer::forward_mms_diagnostic(int len, const u_char* data, bool orig) {
     const auto& setting = id::find("mms::log_pdu");
     if (len <= 0 || !setting || !setting->GetVal() || !setting->GetVal()->AsBool())
         return;
@@ -283,11 +283,31 @@ void PRES_Analyzer::forward_name_list_diagnostic(int len, const u_char* data, bo
         !read_field(pdv, 0xa0, payload) || !pdv.empty())
         return;
 
-    auto pdu = payload;
-    std::string_view response, invoke, service;
-    if (!read_field(pdu, 0xa1, response) || !pdu.empty() ||
-        !read_field(response, 0x02, invoke) || !read_field(response, 0xa1, service))
+    if (payload.empty())
         return;
+    auto pdu = payload;
+    const auto tag = static_cast<unsigned char>(payload.front());
+    std::string_view body, invoke, service;
+    if ((tag != 0xa0 && tag != 0xa1) || !read_field(pdu, tag, body) ||
+        !pdu.empty() || !read_field(body, 0x02, invoke))
+        return;
+    if (tag == 0xa1) {
+        if (!read_field(body, 0xa1, service))
+            return; // GetNameList response diagnostics.
+    }
+    else {
+        // Only forward the observed constructed forms of FileRead and
+        // FileClose session-ID requests on a known MMS context.
+        if (body.size() < 3 || static_cast<unsigned char>(body[0]) != 0xbf)
+            return;
+        const auto number = static_cast<unsigned char>(body[1]);
+        body.remove_prefix(1);
+        if ((number != 73 && number != 74) || !read_field(body, number, service) ||
+            !body.empty() || service.empty() || service.size() > 5 ||
+            static_cast<unsigned char>(service.front()) >= 128 ||
+            (service.size() == 5 && service.front() != 0))
+            return;
+    }
 
     int64_t context_id = 0;
     for (unsigned char byte : context)
