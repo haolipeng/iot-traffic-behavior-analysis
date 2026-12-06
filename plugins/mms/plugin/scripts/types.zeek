@@ -224,7 +224,9 @@ export {
   # ======== FORWARD DECLARATIONS =======
   type TypeSpecification: record {};
   type VariableSpecification: record {};
-  type AlternateAccess: record {};
+  type AlternateAccessMember: record {};
+  # ASN.1 AlternateAccess is a SEQUENCE OF these members.
+  type AlternateAccess: vector of AlternateAccessMember;
   type AlternateAccessSelection: record {};
   type ScatteredAccessDescription: record {};
   type Data: record {};
@@ -1766,7 +1768,7 @@ export {
     invalidated: bool &optional;
   };
 
-  redef record AlternateAccess += {
+  redef record AlternateAccessMember += {
     unnamed: AlternateAccessSelection &optional;
     named: record {
       componentName: Identifier;

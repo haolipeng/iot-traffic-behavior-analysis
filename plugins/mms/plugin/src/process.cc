@@ -5196,6 +5196,7 @@ IntrusivePtr<Val> process_Data(const Data_t *src) {
       const auto src = _new_src;
       const auto res = convert(src);
       container->AssignField("bit_string", res);
+      container->AssignField("bit_unused", static_cast<uint64_t>(src->bits_unused));
     }
 
     if (src->present == Data_PR_integer) {
@@ -5252,6 +5253,7 @@ IntrusivePtr<Val> process_Data(const Data_t *src) {
       const auto src = _new_src;
       const auto res = convert(src);
       container->AssignField("booleanArray", res);
+      container->AssignField("bit_unused", static_cast<uint64_t>(src->bits_unused));
     }
 
     if (src->present == Data_PR_objId) {
@@ -5259,6 +5261,8 @@ IntrusivePtr<Val> process_Data(const Data_t *src) {
       const auto src = _new_src;
       const auto res = convert(src);
       container->AssignField("objId", res);
+      container->AssignField("object_id_bytes", make_intrusive<StringVal>(
+          src->size, reinterpret_cast<const char*>(src->buf)));
     }
 
     if (src->present == Data_PR_mMSString) {

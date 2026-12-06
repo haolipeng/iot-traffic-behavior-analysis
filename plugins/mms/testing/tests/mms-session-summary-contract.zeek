@@ -1,5 +1,5 @@
 # @TEST-EXEC: zeek -b "$PACKAGE/../plugin/scripts/__preload__.zeek" "$PACKAGE/../plugin/scripts/events.zeek" "$PACKAGE/main.zeek" %INPUT > zeek.stdout 2> zeek.stderr
-# @TEST-EXEC: sed -E -e '/ignoring dynamic plugin OSS::MMS/d' -e 's|^warning in .*/plugins/mms/plugin/scripts/|warning in <repo>/plugin/scripts/|' -e 's|^warning in .*/plugins/mms/scripts/|warning in <repo>/scripts/|' -e 's|, line [0-9]+:|, line X:|' zeek.stderr > zeek.stderr.normalized
+# @TEST-EXEC: sed -E -e '/ignoring dynamic plugin OSS::(MMS|PRES)/d' -e 's|^warning in .*/plugins/mms/plugin/scripts/|warning in <repo>/plugin/scripts/|' -e 's|^warning in .*/plugins/mms/scripts/|warning in <repo>/scripts/|' -e 's|, line [0-9]+:|, line X:|' zeek.stderr > zeek.stderr.normalized
 # @TEST-EXEC: btest-diff zeek.stderr.normalized
 # @TEST-EXEC: check-mms-log-contract exists mms.log
 # @TEST-EXEC: check-mms-log-contract fields mms.log ts uid id.orig_h id.orig_p id.resp_h id.resp_p src_ip dst_ip src_port dst_port result error_code parse_status parse_error deviceVendor deviceModel deviceRevision protocolVersion parameterCBB servicesSupported
@@ -40,6 +40,12 @@
 # @TEST-EXEC: btest-diff no-operation.out
 # @TEST-EXEC: echo 'session summary contract passed' > output
 # @TEST-EXEC: btest-diff output
+# @TEST-EXEC: mkdir json
+# @TEST-EXEC: cd json && zeek -b "$PACKAGE/../plugin/scripts/__preload__.zeek" "$PACKAGE/../plugin/scripts/events.zeek" "$PACKAGE/main.zeek" "$PACKAGE/pdu_log.zeek" %INPUT mms::log_pdu=T mms::log_pdu_json=T
+# @TEST-EXEC: jq -se 'length == 1 and .[0].pdu_type == "conclude_response"' json/mms_pdu.log
+# @TEST-EXEC: diff-remove-timestamps < mms.log > summary-default
+# @TEST-EXEC: diff-remove-timestamps < json/mms.log > summary-parallel
+# @TEST-EXEC: diff -u summary-default summary-parallel
 
 module mms;
 
@@ -75,5 +81,7 @@ event zeek_init() {
     ];
 
     event IdentifyResponse(c, "resp_to_orig", ident);
+    if (log_pdu)
+        event mms_pdu(c, F, [$conclude_ResponsePDU=T]);
     event connection_state_remove(c);
 }
