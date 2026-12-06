@@ -5,7 +5,8 @@ Emit one JSON record per paired PDU or unresolved group, with 1-based log lines.
 Repeated keys pair in observation order only when both sides have equal counts
 and a single connection identity each. When replay uses --log-pdu, Zeek
 business rows are linked by connection UID and PDU sequence. Older replays
-use the business log timestamp and report collisions as ambiguous.
+use the business log timestamp and report collisions as ambiguous. JSON PDU
+records are compared directly with EVE without loading legacy business rows.
 Exit 1 for differences or incomplete evidence, and 2 for invalid replay input.
 """
 
@@ -24,6 +25,9 @@ OPERATIONS = {
     "read": ("read", "confirmed_response"),
     "report": ("information_report", "unconfirmed"),
 }
+PDU_FIELDS = {"pdu_type", "service", "direction", "invoke_id"}
+ZEEK_METADATA = PDU_FIELDS | {"ts", "id", "uid", "pdu_seq", "call_status",
+                              "request_service", "request_pdu_seq"}
 PDU_COLUMNS = "seq ts uid orig_h orig_p resp_h resp_p is_orig pdu_type service invoke_id".split()
 NAME_LIST_REQUEST_FIELDS = ("object_class", "object_scope", "domain", "continue_after")
 NAME_LIST_RESPONSE_FIELDS = ("identifier_count", "more_follows", "name_list_truncated",
@@ -94,17 +98,32 @@ def zeek_log_rows(path):
                 yield line_no, dict(zip(fields, line.split("\t"), strict=True))
 
 
+def json_pdu_rows(path):
+    with path.open() as stream:
+        for number, line in enumerate(stream, 1):
+            row = json.loads(line)
+            if not isinstance(row, dict):
+                raise ValueError(f"expected an object in {path}:{number}")
+            yield number, row
+
+
 def zeek_endpoints(row):
+    if "id" in row:
+        connection = row["id"]
+        return (endpoint(connection["orig_h"], connection["orig_p"]["port"]),
+                endpoint(connection["resp_h"], connection["resp_p"]["port"]))
+
     return (endpoint(row["id.orig_h"], row["id.orig_p"]),
             endpoint(row["id.resp_h"], row["id.resp_p"]))
 
 
-def zeek_pdus(directory, services, sequence_mode):
+def zeek_pdus(directory, services, sequence_mode, json_mode):
     groups = defaultdict(list)
     connections = defaultdict(set)
     connection_sequences = defaultdict(int)
     pdu_metadata = {}
-    pdu_log = zeek_log_rows(directory / "mms_pdu.log") if sequence_mode else None
+    read_pdus = json_pdu_rows if json_mode else zeek_log_rows
+    pdu_log = read_pdus(directory / "mms_pdu.log") if sequence_mode else None
     with (directory / "mms-pdus.tsv").open(newline="") as stream:
         observations = csv.DictReader(stream, delimiter="\t")
         if observations.fieldnames != PDU_COLUMNS:
@@ -124,10 +143,17 @@ def zeek_pdus(directory, services, sequence_mode):
                 link = connection_sequences[uid]
                 _, logged = next(pdu_log, (None, None))
                 direction = "orig_to_resp" if row["is_orig"] == "T" else "resp_to_orig"
+                invoke = int(row["invoke_id"]) if row["invoke_id"] != "-" else None
+                if json_mode and logged is not None:
+                    actual_invoke = logged.get("invoke_id")
+                    if actual_invoke is not None and type(actual_invoke) is not int:
+                        raise ValueError(f"invalid invoke_id type at Zeek PDU {count}")
+                else:
+                    actual_invoke = None if logged is None or logged["invoke_id"] == "-" else int(logged["invoke_id"])
                 if (logged is None or
                     (logged["uid"], int(logged["pdu_seq"]), *zeek_endpoints(logged),
-                     logged["direction"], logged["pdu_type"], logged["service"], logged["invoke_id"])
-                    != (uid, link, orig, resp, direction, kind, service, row["invoke_id"])):
+                     logged["direction"], logged["pdu_type"], logged.get("service", "-"), actual_invoke)
+                    != (uid, link, orig, resp, direction, kind, service, invoke)):
                     raise ValueError(f"mms_pdu.log disagrees with Zeek PDU observation {count}")
                 pdu_metadata[count] = logged
             if service not in services:
@@ -517,18 +543,49 @@ def pair(eve, zeek, rows, metadata):
     return dict(record, status=status, differences=sorted(differences), members=members)
 
 
+def equal_json(expected, actual):
+    if isinstance(expected, dict):
+        return isinstance(actual, dict) and expected.keys() == actual.keys() and all(
+            equal_json(value, actual[key]) for key, value in expected.items())
+    if isinstance(expected, list):
+        return isinstance(actual, list) and len(expected) == len(actual) and all(
+            equal_json(left, right) for left, right in zip(expected, actual))
+    if type(expected) in (int, float):
+        return type(actual) in (int, float) and expected == actual
+    return type(expected) is type(actual) and expected == actual
+
+
+def pair_json(left, right, logged):
+    eve_line, flow_id, pdu, _ = left
+    zeek_line, row_key = right
+    expected = {key: value for key, value in pdu.items() if key not in PDU_FIELDS}
+    actual = {key: value for key, value in logged.items() if key not in ZEEK_METADATA}
+    differences = [key for key in sorted(expected.keys() | actual.keys())
+                   if key not in expected or key not in actual or not equal_json(expected[key], actual[key])]
+    return dict(status="member_mismatch" if differences else "match", expected=expected, actual=actual,
+                differences=differences, flow_id=flow_id, uid=row_key[0], pdu_seq=logged["pdu_seq"],
+                eve_lines=[eve_line], zeek_pdus=[zeek_line])
+
+
 def compare(run, services):
     verify_run(run)
     eve, flows = eve_pdus(run / "suricata/eve.json", services)
     zeek_dir = run / "zeek"
-    sequence_mode = (zeek_dir / "mms_pdu.log").exists()
-    zeek, uids, pdu_metadata = zeek_pdus(zeek_dir, services, sequence_mode)
-    rows = zeek_members(zeek_dir / "mms_var_access.log", services, sequence_mode)
-    for key, members in zeek_members(zeek_dir / "mms_varlist_access.log", {"read"} & services, sequence_mode).items():
-        rows[key].extend(members)
-    for service in services & ATTRIBUTE_LOGS.keys():
-        for key, members in zeek_members(zeek_dir / ATTRIBUTE_LOGS[service], {service}, sequence_mode).items():
+    pdu_path = zeek_dir / "mms_pdu.log"
+    sequence_mode = pdu_path.exists()
+    json_mode = False
+    if sequence_mode:
+        with pdu_path.open() as stream:
+            json_mode = stream.read(1) == "{"
+    zeek, uids, pdu_metadata = zeek_pdus(zeek_dir, services, sequence_mode, json_mode)
+    rows = defaultdict(list)
+    if not json_mode:
+        rows = zeek_members(zeek_dir / "mms_var_access.log", services, sequence_mode)
+        for key, members in zeek_members(zeek_dir / "mms_varlist_access.log", {"read"} & services, sequence_mode).items():
             rows[key].extend(members)
+        for service in services & ATTRIBUTE_LOGS.keys():
+            for key, members in zeek_members(zeek_dir / ATTRIBUTE_LOGS[service], {service}, sequence_mode).items():
+                rows[key].extend(members)
     row_counts = defaultdict(int)
     for pdus in zeek.values():
         for _, row_key in pdus:
@@ -550,8 +607,10 @@ def compare(run, services):
             yield dict(base, status=status, eve_lines=[p[0] for p in source], zeek_pdus=[p[0] for p in target])
             continue
         for ordinal, (left, right) in enumerate(zip(source, target), 1):
-            yield dict(base, occurrence=ordinal, **pair(left, right, rows.get(right[1], []),
-                                                        pdu_metadata.get(right[0], {})))
+            logged = pdu_metadata.get(right[0], {})
+            projection = pair_json(left, right, logged) if json_mode else pair(
+                left, right, rows.get(right[1], []), logged)
+            yield dict(base, occurrence=ordinal, **projection)
     for row_key in rows:
         if row_key in row_counts:
             continue

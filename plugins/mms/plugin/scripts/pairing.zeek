@@ -62,7 +62,9 @@ event observe_call(c: connection, direction: string, pdu: MMSpdu, pdu_seq: count
         remember_call(c, direction, metadata$invoke_id, metadata$service,
                       request, pdu_seq);
         if (log_pdu) {
-            if (request?$write)
+            if (request?$read)
+                metadata$read_request = request$read;
+            else if (request?$write)
                 metadata$write_request = request$write;
             else if (request?$getNameList)
                 metadata$name_list_request = request$getNameList;
@@ -97,6 +99,8 @@ event observe_call(c: connection, direction: string, pdu: MMSpdu, pdu_seq: count
                     metadata$varlist_request = call$choice$getNamedVariableListAttributes;
             }
             if (response?$read) {
+                if (log_pdu)
+                    metadata$read_response = response$read;
                 local count_seen = |response$read$listOfAccessResult|;
                 metadata$truncated = count_seen > read_result_limit;
                 metadata$result_count = metadata$truncated ? read_result_limit : count_seen;

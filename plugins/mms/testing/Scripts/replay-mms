@@ -2,7 +2,7 @@
 # Run on the Suricata host. The Zeek checkout and binary are on the SSH host.
 set -euo pipefail
 usage() {
-    echo "Usage: replay-mms PCAP NEW_OUTPUT SURICATA_CHECKOUT SSH_HOST ZEEK_CHECKOUT [ZEEK_BINARY] [--mms-report-port PORT] [--log-pdu]" >&2
+    echo "Usage: replay-mms PCAP NEW_OUTPUT SURICATA_CHECKOUT SSH_HOST ZEEK_CHECKOUT [ZEEK_BINARY] [--mms-report-port PORT] [--log-pdu | --log-pdu-json]" >&2
     exit 2
 }
 (( $# >= 5 )) || usage
@@ -20,6 +20,7 @@ if (( $# )) && [[ $1 != --* ]]; then
 fi
 report_settings=()
 log_pdu=F
+log_pdu_json=F
 while (( $# )); do
     case $1 in
         --mms-report-port)
@@ -28,6 +29,11 @@ while (( $# )); do
             report_settings=(--set "$protocol.detection-ports.dp=$2" --set "$protocol.detection-ports.sp=$2"
                 --set "$protocol.log-information-report=yes" --set "$protocol.log-information-report-values=yes")
             shift 2
+            ;;
+        --log-pdu-json)
+            log_pdu=T
+            log_pdu_json=T
+            shift
             ;;
         --log-pdu)
             log_pdu=T
@@ -70,7 +76,7 @@ echo "Zeek working directory: $host:$remote" >&2
 scp -q -o BatchMode=yes -- "$out/input.pcap" "$host:$remote/input.pcap"
 
 # SSH passes a command string to the remote login shell. Quote each Bash argument.
-remote_cmd=$(printf '%q ' bash -s -- "$remote" "$zeek_tree" "$zeek_bin" "$(cat input.sha256)" "$log_pdu")
+remote_cmd=$(printf '%q ' bash -s -- "$remote" "$zeek_tree" "$zeek_bin" "$(cat input.sha256)" "$log_pdu" "$log_pdu_json")
 rc=0
 "${ssh_cmd[@]}" "$remote_cmd" <<'ZEEK_HOST' || rc=$?
 set -euo pipefail
@@ -136,6 +142,9 @@ OBSERVER
 args=(-C -r "$work/input.pcap" local "$scripts" policy/misc/loaded-scripts "$PWD/count-pdus.zeek" LogAscii::use_json=F)
 if [[ $5 == T ]]; then
     args+=(mms::log_pdu=T)
+fi
+if [[ $6 == T ]]; then
+    args+=(mms::log_pdu_json=T)
 fi
 {
     printf 'host=%s\nrun_dir=%s\nsource=%s\nscripts=%s\n' "$(hostname)" "$PWD" "$source_tree" "$scripts"

@@ -1,9 +1,13 @@
 @load ./write_projection
+@load ./pdu_json
 
 module mms;
 
 export {
     redef enum Log::ID += { LOG_PDU };
+
+    ## Opt in to the new per-PDU format while service projections are ported.
+    const log_pdu_json = F &redef;
 
     type PDURecord: record {
         ts:        time    &log;
@@ -28,6 +32,8 @@ export {
         write_item_count_mismatch: bool &log &optional;
         name_list_request: string &log &optional;
         name_list_response: string &log &optional;
+        variables: vector of EveObjectName &optional;
+        results: vector of EveAccessResult &optional;
     };
 
     global log_mms_pdu: event(rec: PDURecord);
@@ -64,8 +70,14 @@ function project_name_list_request(request: GetNameList_Request): string {
     return to_json(fields);
 }
 
+global pdu_json_file: file;
+
 event zeek_init() &priority=5 {
-    if (log_pdu)
+    if (log_pdu && log_pdu_json) {
+        pdu_json_file = open_for_append("mms_pdu.log");
+        enable_raw_output(pdu_json_file);
+    }
+    else if (log_pdu)
         Log::create_stream(LOG_PDU, [$columns=PDURecord, $ev=log_mms_pdu, $path="mms_pdu",
                                      $max_field_string_bytes=4194304, $max_total_string_bytes=6291456]);
 }
@@ -94,6 +106,17 @@ event pdu_decoded(c: connection, direction: string, pdu_seq: count, ts: time,
         rec$original_count = metadata$original_count;
     if (metadata?$truncation_reason)
         rec$truncation_reason = metadata$truncation_reason;
+    if (log_pdu_json) {
+        if (metadata?$read_request) {
+            local variables = eve_read_variables(metadata$read_request);
+            if (|variables| > 0)
+                rec$variables = variables;
+        }
+        if (metadata?$read_response)
+            rec$results = eve_access_results(metadata$read_response$listOfAccessResult, rec$result_count);
+        print pdu_json_file, to_json(rec) + "\n";
+        return;
+    }
     if (metadata?$write_request) {
         local write_view = project_write_request(metadata$write_request);
         rec$write_items = write_view$items;

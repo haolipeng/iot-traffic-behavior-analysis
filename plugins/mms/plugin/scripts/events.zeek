@@ -84,6 +84,8 @@ export {
         truncated: bool &optional;
         original_count: count &optional;
         truncation_reason: string &optional;
+        read_request: Read_Request &optional;
+        read_response: Read_Response &optional;
         write_request: Write_Request &optional;
         write_response: Write_Response &optional;
         name_list_request: GetNameList_Request &optional;
