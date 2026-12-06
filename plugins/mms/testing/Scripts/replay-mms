@@ -2,7 +2,7 @@
 # Run on the Suricata host. The Zeek checkout and binary are on the SSH host.
 set -euo pipefail
 usage() {
-    echo "Usage: replay-mms PCAP NEW_OUTPUT SURICATA_CHECKOUT SSH_HOST ZEEK_CHECKOUT [ZEEK_BINARY] [--mms-report-port PORT] [--log-pdu | --log-pdu-json]" >&2
+    echo "Usage: replay-mms PCAP NEW_OUTPUT SURICATA_CHECKOUT SSH_HOST ZEEK_CHECKOUT [ZEEK_BINARY] [--mms-report-port PORT] [--mms-report-mode off|summary|detail] [--log-pdu | --log-pdu-json]" >&2
     exit 2
 }
 (( $# >= 5 )) || usage
@@ -19,6 +19,7 @@ if (( $# )) && [[ $1 != --* ]]; then
     shift
 fi
 report_settings=()
+report_mode=
 log_pdu=F
 log_pdu_json=F
 while (( $# )); do
@@ -26,8 +27,13 @@ while (( $# )); do
         --mms-report-port)
             (( $# >= 2 )) && [[ $2 =~ ^[1-9][0-9]{0,4}$ ]] && (( $2 <= 65535 )) || usage
             protocol=app-layer.protocols.iec61850-mms
-            report_settings=(--set "$protocol.detection-ports.dp=$2" --set "$protocol.detection-ports.sp=$2"
-                --set "$protocol.log-information-report=yes" --set "$protocol.log-information-report-values=yes")
+            report_settings+=(--set "$protocol.detection-ports.dp=$2" --set "$protocol.detection-ports.sp=$2")
+            report_mode=${report_mode:-detail}
+            shift 2
+            ;;
+        --mms-report-mode)
+            (( $# >= 2 )) || usage
+            case "$2" in off|summary|detail) report_mode=$2 ;; *) usage ;; esac
             shift 2
             ;;
         --log-pdu-json)
@@ -42,6 +48,17 @@ while (( $# )); do
         *) usage ;;
     esac
 done
+source_report_mode=$report_mode
+if [[ $log_pdu_json == T && -z $source_report_mode ]]; then
+    source_report_mode=summary
+fi
+if [[ -n $source_report_mode ]]; then
+    protocol=app-layer.protocols.iec61850-mms
+    values=no
+    [[ $source_report_mode == off ]] && report=no || report=yes
+    if [[ $source_report_mode == detail ]]; then values=yes; fi
+    report_settings+=(--set "$protocol.log-information-report=$report" --set "$protocol.log-information-report-values=$values")
+fi
 suri=$source_tree/src/suricata
 config=$source_tree/suricata.yaml
 umask 077
@@ -76,7 +93,7 @@ echo "Zeek working directory: $host:$remote" >&2
 scp -q -o BatchMode=yes -- "$out/input.pcap" "$host:$remote/input.pcap"
 
 # SSH passes a command string to the remote login shell. Quote each Bash argument.
-remote_cmd=$(printf '%q ' bash -s -- "$remote" "$zeek_tree" "$zeek_bin" "$(cat input.sha256)" "$log_pdu" "$log_pdu_json")
+remote_cmd=$(printf '%q ' bash -s -- "$remote" "$zeek_tree" "$zeek_bin" "$(cat input.sha256)" "$log_pdu" "$log_pdu_json" "$report_mode")
 rc=0
 "${ssh_cmd[@]}" "$remote_cmd" <<'ZEEK_HOST' || rc=$?
 set -euo pipefail
@@ -145,6 +162,11 @@ if [[ $5 == T ]]; then
 fi
 if [[ $6 == T ]]; then
     args+=(mms::log_pdu_json=T)
+    case "$7" in
+        off) args+=(mms::log_pdu_information_report=F) ;;
+        summary) args+=(mms::log_pdu_information_report=T mms::log_pdu_information_report_values=F) ;;
+        detail) args+=(mms::log_pdu_information_report=T mms::log_pdu_information_report_values=T) ;;
+    esac
 fi
 {
     printf 'host=%s\nrun_dir=%s\nsource=%s\nscripts=%s\n' "$(hostname)" "$PWD" "$source_tree" "$scripts"

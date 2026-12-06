@@ -91,6 +91,7 @@ export {
         domain_sharable: bool &optional;
         domain_data_length: count &optional;
         domain_more_follows: bool &optional;
+        information_report: InformationReport &optional;
         read_request: Read_Request &optional;
         read_response: Read_Response &optional;
         write_request: Write_Request &optional;

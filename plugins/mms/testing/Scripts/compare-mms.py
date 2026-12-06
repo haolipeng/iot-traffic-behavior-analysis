@@ -592,6 +592,9 @@ def compare(run, services):
         for service in services & ATTRIBUTE_LOGS.keys():
             for key, members in zeek_members(zeek_dir / ATTRIBUTE_LOGS[service], {service}, sequence_mode).items():
                 rows[key].extend(members)
+    summary_disabled = (json_mode and "information_report" in services and
+                        "app-layer.protocols.iec61850-mms.log-information-report=no" in
+                        (run / "suricata/environment.txt").read_text())
     row_counts = defaultdict(int)
     for pdus in zeek.values():
         for _, row_key in pdus:
@@ -605,6 +608,12 @@ def compare(run, services):
         if not target:
             status = "zeek_pdu_missing"
         elif not source:
+            if summary_disabled and service == "information_report":
+                for right in target:
+                    result = pair_json((None, None, {}, None), right, pdu_metadata[right[0]])
+                    result["evidence"] = "configured_report_suppression"
+                    yield dict(base, **result)
+                continue
             status = "eve_pdu_not_logged"
         elif (len(source) != len(target) or len(flows[connection]) != 1 or len(uids[connection]) != 1
               or any(row_counts[row_key] > 1 for _, row_key in target)):

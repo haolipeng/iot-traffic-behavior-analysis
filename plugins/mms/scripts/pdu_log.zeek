@@ -1,5 +1,5 @@
 @load ./write_projection
-@load ./pdu_json
+@load ./pdu_report
 
 module mms;
 
@@ -78,6 +78,8 @@ export {
         domain_more_follows: bool &optional;
         variables: vector of EveObjectName &optional;
         results: vector of EveAccessResult &optional;
+        variable_list_name: EveObjectName &optional;
+        iec61850_report: EveReport &optional;
     };
 
     global log_mms_pdu: event(rec: PDURecord);
@@ -254,6 +256,37 @@ function eve_file_response(resp: ConfirmedServiceResponse, rec: PDURecord) {
     }
 }
 
+function eve_information_report(info: InformationReport, rec: PDURecord) {
+    local spec = info$variableAccessSpecification;
+    if (spec?$variableListName)
+        rec$variable_list_name = eve_object_name(spec$variableListName);
+    else if (spec?$listOfVariable) {
+        local names: vector of EveObjectName;
+        for (i in spec$listOfVariable) {
+            local entry = spec$listOfVariable[i]$variableSpecification;
+            if (entry?$name)
+                names[|names|] = eve_object_name(entry$name);
+            if (|names| == 64)
+                break;
+        }
+        if (|names| > 0)
+            rec$variables = names;
+    }
+    local items = info$listOfAccessResult;
+    local observed = |items|;
+    rec$truncated = observed > 1024;
+    rec$result_count = rec$truncated ? 1024 : observed;
+    if (rec$truncated) {
+        rec$original_count = observed;
+        rec$truncation_reason = "access_result_limit";
+    }
+    local report = eve_report(items, rec$result_count);
+    if (report?$rpt_id)
+        rec$iec61850_report = report;
+    if (log_pdu_information_report_values)
+        rec$results = eve_access_results(items, rec$result_count);
+}
+
 global pdu_json_file: file;
 
 event zeek_init() &priority=5 {
@@ -314,6 +347,8 @@ event pdu_decoded(c: connection, direction: string, pdu_seq: count, ts: time,
             eve_file_request(metadata$file_request, rec);
         if (metadata?$file_response)
             eve_file_response(metadata$file_response, rec);
+        if (log_pdu_information_report && metadata?$information_report)
+            eve_information_report(metadata$information_report, rec);
         print pdu_json_file, to_json(rec) + "\n";
         return;
     }
