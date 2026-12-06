@@ -81,9 +81,10 @@ def check_management(run, kinds):
 if __name__ == "__main__":
     comparator, root = map(Path, sys.argv[1:])
     verify_run = runpy.run_path(str(comparator))["verify_run"]
-    for name in ("read-error", "orphan"):
+    for name in ("read-error", "orphan", "cancel"):
         verify_run(root / name)
     check_error_calls(root)
     check_orphan_write(root)
     check_management(root / "read-error", {"initiate_request", "initiate_response",
                                            "conclude_request", "conclude_response"})
+    check_management(root / "cancel", {"cancel_request", "cancel_response"})

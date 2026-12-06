@@ -72,6 +72,16 @@ std::string normalize_constructed_service(std::string_view bytes) {
     if (bytes.empty())
         return {};
     const auto pdu_tag = static_cast<unsigned char>(bytes.front());
+    if (pdu_tag == 0xa5 || pdu_tag == 0xa6) {
+        // Some captures mark the primitive Cancel invoke ID as constructed.
+        auto remaining = bytes;
+        BerField cancel;
+        if (!next_field(remaining, cancel) || !remaining.empty() || !detail::read_unsigned32(cancel.value))
+            return {};
+        std::string normalized(bytes);
+        normalized.front() = static_cast<char>(pdu_tag & ~0x20);
+        return normalized;
+    }
     if (pdu_tag != 0xa0 && pdu_tag != 0xa1)
         return {};
     const auto pdu = read_confirmed_fields(bytes, pdu_tag, true);
