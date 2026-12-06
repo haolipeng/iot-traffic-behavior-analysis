@@ -56,6 +56,16 @@ def check_error_calls(root):
     ], response
 
 
+def check_orphan_errors(root):
+    source, target = load_run(root / "orphan-error")
+    for invoke, error_class, error_code in ((7, "access", "object-non-existent"), (8, "others", "42")):
+        expected, error = check_call(source, target, "confirmed_error", invoke, "resp_to_orig")
+        assert error["call_status"] == "unmatched", error
+        assert {"service", "request_pdu_seq", "request_service"}.isdisjoint(error), error
+        assert error["error_class"] == expected["error_class"] == error_class, error
+        assert error["error_code"] == expected["error_code"] == error_code, error
+
+
 def check_orphan_write(root):
     source, target = load_run(root / "orphan")
     expected, response = check_call(source, target, "confirmed_response", 1, "resp_to_orig")
@@ -64,11 +74,14 @@ def check_orphan_write(root):
     assert response["write_results"] == expected["write_results"] == [{"success": True}], response
 
 
-def check_management(run, kinds):
+def check_management(run, kinds, invoke_ids=None):
     source, target = load_run(run)
     expected = [(event, row) for event, row in source if row["pdu_type"] in kinds]
     actual = [row for row in target if row["pdu_type"] in kinds]
     assert {row["pdu_type"] for _, row in expected} == kinds, expected
+    assert len(expected) == len(actual), (run, expected, actual)
+    if invoke_ids is not None:
+        assert [row.get("invoke_id") for _, row in expected] == invoke_ids, expected
     for (event, source_row), target_row in zip(expected, actual, strict=True):
         direction = {"request": "orig_to_resp", "response": "resp_to_orig"}[source_row["direction"]]
         check_direction(event, target_row, direction)
@@ -78,13 +91,33 @@ def check_management(run, kinds):
         assert expected_fields == actual_fields, (run, expected_fields, actual_fields)
 
 
+def check_same_id(run, compare):
+    pairs = list(compare(run, None))
+    assert len(pairs) == 8 and all(row["status"] == "match" for row in pairs), pairs
+    _, target = load_run(run)
+    requests = {(row["uid"], row["pdu_seq"]): row for row in target
+                if row["pdu_type"] == "confirmed_request"}
+    links = set()
+    for response in (row for row in target if row["pdu_type"] == "confirmed_response"):
+        request = requests[response["uid"], response["request_pdu_seq"]]
+        assert request["invoke_id"] == response["invoke_id"] == 7, response
+        assert request["direction"] != response["direction"], response
+        assert response["call_status"] == "matched" and response["request_service"] == "identify", response
+        links.add((response["id"]["orig_p"]["port"], response["pdu_seq"], request["pdu_seq"]))
+    assert links == {(41000, 5, 3), (41000, 6, 4), (41000, 8, 7), (41001, 4, 3)}, links
+
+
 if __name__ == "__main__":
     comparator, root = map(Path, sys.argv[1:])
-    verify_run = runpy.run_path(str(comparator))["verify_run"]
-    for name in ("read-error", "orphan", "cancel"):
-        verify_run(root / name)
+    helpers = runpy.run_path(str(comparator))
+    for name in ("read-error", "orphan", "cancel", "reject", "orphan-error"):
+        helpers["verify_run"](root / name)
     check_error_calls(root)
     check_orphan_write(root)
+    check_orphan_errors(root)
     check_management(root / "read-error", {"initiate_request", "initiate_response",
                                            "conclude_request", "conclude_response"})
-    check_management(root / "cancel", {"cancel_request", "cancel_response"})
+    check_management(root / "cancel", {"cancel_request", "cancel_response"}, [42, 42])
+    check_management(root / "reject", {"reject"}, [0, None])
+    check_same_id(root / "same-id", helpers["compare"])
+    print("ConfirmedError, Read, Write, management PDUs and legal invoke-ID reuse matched")
