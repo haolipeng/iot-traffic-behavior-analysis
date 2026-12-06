@@ -67,6 +67,7 @@ export {
     };
 
     redef record MMSpdu += {
+        initiate_services_supported: string &optional;
         obtain_source_server: string &optional;
         report_unsupported_access: count &optional;
         name_list_response: NameListResponseProjection &optional;
@@ -81,6 +82,10 @@ export {
         call_status: string &optional;
         request_service: string &optional;
         request_pdu_seq: count &optional;
+        confirmed_error: ServiceError &optional;
+        initiate_request: Initiate_RequestPDU &optional;
+        initiate_response: Initiate_ResponsePDU &optional;
+        initiate_services_supported: string &optional;
         result_count: count &optional;
         result_statuses: vector of string &optional;
         truncated: bool &optional;
@@ -339,8 +344,11 @@ function service_metadata(pdu: MMSpdu): ServiceMetadata {
     if (pdu?$unconfirmed_PDU)
         return [$pdu_type="unconfirmed",
                 $service=selected_service(record_fields(pdu$unconfirmed_PDU$unconfirmedService))];
-    if (pdu?$confirmed_ErrorPDU)
-        return [$pdu_type="confirmed_error", $service="-", $invoke_id=pdu$confirmed_ErrorPDU$invokeID];
+    if (pdu?$confirmed_ErrorPDU) {
+        local error = pdu$confirmed_ErrorPDU;
+        return [$pdu_type="confirmed_error", $service="-", $invoke_id=error$invokeID,
+                $confirmed_error=error$serviceError];
+    }
     if (pdu?$rejectPDU) {
         local metadata: ServiceMetadata = [$pdu_type="reject", $service="-"];
         if (pdu$rejectPDU?$originalInvokeID)
@@ -354,9 +362,9 @@ function service_metadata(pdu: MMSpdu): ServiceMetadata {
     if (pdu?$cancel_ErrorPDU)
         return [$pdu_type="cancel_error", $service="-", $invoke_id=pdu$cancel_ErrorPDU$originalInvokeID];
     if (pdu?$initiate_RequestPDU)
-        return [$pdu_type="initiate_request", $service="-"];
+        return [$pdu_type="initiate_request", $service="-", $initiate_request=pdu$initiate_RequestPDU];
     if (pdu?$initiate_ResponsePDU)
-        return [$pdu_type="initiate_response", $service="-"];
+        return [$pdu_type="initiate_response", $service="-", $initiate_response=pdu$initiate_ResponsePDU];
     if (pdu?$initiate_ErrorPDU)
         return [$pdu_type="initiate_error", $service="-"];
     if (pdu?$conclude_RequestPDU)

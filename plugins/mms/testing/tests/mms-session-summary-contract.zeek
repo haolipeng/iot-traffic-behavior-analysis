@@ -40,6 +40,12 @@
 # @TEST-EXEC: btest-diff no-operation.out
 # @TEST-EXEC: echo 'session summary contract passed' > output
 # @TEST-EXEC: btest-diff output
+# @TEST-EXEC: mkdir json
+# @TEST-EXEC: cd json && zeek -b "$PACKAGE/../plugin/scripts/__preload__.zeek" "$PACKAGE/../plugin/scripts/events.zeek" "$PACKAGE/main.zeek" "$PACKAGE/pdu_log.zeek" %INPUT mms::log_pdu=T mms::log_pdu_json=T
+# @TEST-EXEC: jq -se 'length == 1 and .[0].pdu_type == "conclude_response"' json/mms_pdu.log
+# @TEST-EXEC: diff-remove-timestamps < mms.log > summary-default
+# @TEST-EXEC: diff-remove-timestamps < json/mms.log > summary-parallel
+# @TEST-EXEC: diff -u summary-default summary-parallel
 
 module mms;
 
@@ -75,5 +81,7 @@ event zeek_init() {
     ];
 
     event IdentifyResponse(c, "resp_to_orig", ident);
+    if (log_pdu)
+        event mms_pdu(c, F, [$conclude_ResponsePDU=T]);
     event connection_state_remove(c);
 }

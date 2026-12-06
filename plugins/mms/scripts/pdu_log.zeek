@@ -27,6 +27,14 @@ export {
         call_status:     string &log &optional;
         request_service: string &log &optional;
         request_pdu_seq: count  &log &optional;
+        error_class: string &optional;
+        error_code: string &optional;
+        local_detail: int &optional;
+        max_serv_outstanding_calling: int &optional;
+        max_serv_outstanding_called: int &optional;
+        data_structure_nesting_level: int &optional;
+        version_number: int &optional;
+        supported_services: string &optional;
         result_count:    count  &log &optional;
         result_statuses: vector of string &log &optional;
         truncated:       bool   &log &optional;
@@ -88,6 +96,68 @@ export {
     };
 
     global log_mms_pdu: event(rec: PDURecord);
+}
+
+function eve_confirmed_error(error: ServiceError, rec: PDURecord) {
+    local classes = record_fields(error$errorClass);
+    for (field in classes) {
+        if (!classes[field]?$value)
+            next;
+        local value = classes[field]$value;
+        rec$error_class = gsub(sub(field, /^_/, ""), /_/, "-");
+        local code = field == "others" ? value as int : enum_to_int(value);
+        if (code < 0 || code > 4294967295)
+            return;
+
+        if (code == 0)
+            rec$error_code = "other";
+        else {
+            local label = cat(value);
+            if (field == "others" || /^mms::/ !in label)
+                rec$error_code = fmt("%d", code);
+            else {
+                local name = sub(remove_ns(label), /^(ServiceError_)?_*/, "");
+                # Preserve the EVE spellings where the Zeek enum has a typo.
+                if (name == "object_sate_conflict")
+                    name = "object_state_conflict";
+                if (name == "file_acces_denied")
+                    name = "file_access_denied";
+                rec$error_code = gsub(name, /_/, "-");
+            }
+        }
+        return;
+    }
+}
+
+function eve_initiate_fields(meta: ServiceMetadata, rec: PDURecord) {
+    if (meta?$initiate_request) {
+        local request = meta$initiate_request;
+        if (request?$localDetailCalling && request$localDetailCalling >= 0)
+            rec$local_detail = request$localDetailCalling;
+        if (request$proposedMaxServOutstandingCalling >= 0)
+            rec$max_serv_outstanding_calling = request$proposedMaxServOutstandingCalling;
+        if (request$proposedMaxServOutstandingCalled >= 0)
+            rec$max_serv_outstanding_called = request$proposedMaxServOutstandingCalled;
+        if (request?$proposedDataStructureNestingLevel && request$proposedDataStructureNestingLevel >= 0)
+            rec$data_structure_nesting_level = request$proposedDataStructureNestingLevel;
+        if (request$mmsInitRequestDetail$proposedVersionNumber >= 0)
+            rec$version_number = request$mmsInitRequestDetail$proposedVersionNumber;
+    }
+    else if (meta?$initiate_response) {
+        local response = meta$initiate_response;
+        if (response?$localDetailCalled && response$localDetailCalled >= 0)
+            rec$local_detail = response$localDetailCalled;
+        if (response$negociatedMaxServOutstandingCalling >= 0)
+            rec$max_serv_outstanding_calling = response$negociatedMaxServOutstandingCalling;
+        if (response$negociatedMaxServOutstandingCalled >= 0)
+            rec$max_serv_outstanding_called = response$negociatedMaxServOutstandingCalled;
+        if (response?$negociatedDataStructureNestingLevel && response$negociatedDataStructureNestingLevel >= 0)
+            rec$data_structure_nesting_level = response$negociatedDataStructureNestingLevel;
+        if (response$mmsInitResponseDetail$negociatedVersionNumber >= 0)
+            rec$version_number = response$mmsInitResponseDetail$negociatedVersionNumber;
+    }
+    if (meta?$initiate_services_supported)
+        rec$supported_services = string_to_ascii_hex(meta$initiate_services_supported);
 }
 
 const name_list_object_classes: vector of string = vector(
@@ -332,6 +402,9 @@ event pdu_decoded(c: connection, direction: string, pdu_seq: count, ts: time,
     if (metadata?$truncation_reason)
         rec$truncation_reason = metadata$truncation_reason;
     if (log_pdu_json) {
+        if (metadata?$confirmed_error)
+            eve_confirmed_error(metadata$confirmed_error, rec);
+        eve_initiate_fields(metadata, rec);
         if (metadata?$read_request) {
             local variables = eve_read_variables(metadata$read_request);
             if (|variables| > 0)

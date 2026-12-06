@@ -65,6 +65,12 @@ bool read_field(std::string_view& bytes, unsigned char tag, std::string_view& va
     return true;
 }
 
+bool is_unsigned32(std::string_view value) {
+    return !value.empty() && value.size() <= 5 &&
+           static_cast<unsigned char>(value.front()) < 128 &&
+           (value.size() < 5 || value.front() == 0);
+}
+
 } // namespace
 
 PRES_Analyzer::PRES_Analyzer(zeek::Connection* c) : Analyzer("PRES", c) {}
@@ -287,26 +293,32 @@ void PRES_Analyzer::forward_mms_diagnostic(int len, const u_char* data, bool ori
         return;
     auto pdu = payload;
     const auto tag = static_cast<unsigned char>(payload.front());
-    std::string_view body, invoke, service;
-    if ((tag != 0xa0 && tag != 0xa1) || !read_field(pdu, tag, body) ||
-        !pdu.empty() || !read_field(body, 0x02, invoke))
+    std::string_view body;
+    if (!read_field(pdu, tag, body) || !pdu.empty())
         return;
-    if (tag == 0xa1) {
-        if (!read_field(body, 0xa1, service))
-            return; // GetNameList response diagnostics.
+    if (tag == 0xa5 || tag == 0xa6) {
+        if (!is_unsigned32(body))
+            return;
     }
     else {
-        // Only forward the observed constructed forms of FileRead and
-        // FileClose session-ID requests on a known MMS context.
-        if (body.size() < 3 || static_cast<unsigned char>(body[0]) != 0xbf)
+        std::string_view invoke, service;
+        if ((tag != 0xa0 && tag != 0xa1) || !read_field(body, 0x02, invoke))
             return;
-        const auto number = static_cast<unsigned char>(body[1]);
-        body.remove_prefix(1);
-        if ((number != 73 && number != 74) || !read_field(body, number, service) ||
-            !body.empty() || service.empty() || service.size() > 5 ||
-            static_cast<unsigned char>(service.front()) >= 128 ||
-            (service.size() == 5 && service.front() != 0))
-            return;
+        if (tag == 0xa1) {
+            if (!read_field(body, 0xa1, service))
+                return; // GetNameList response diagnostics.
+        }
+        else {
+            // Only forward the observed constructed forms of FileRead and
+            // FileClose session-ID requests on a known MMS context.
+            if (body.size() < 3 || static_cast<unsigned char>(body[0]) != 0xbf)
+                return;
+            const auto number = static_cast<unsigned char>(body[1]);
+            body.remove_prefix(1);
+            if ((number != 73 && number != 74) || !read_field(body, number, service) ||
+                !body.empty() || !is_unsigned32(service))
+                return;
+        }
     }
 
     int64_t context_id = 0;
