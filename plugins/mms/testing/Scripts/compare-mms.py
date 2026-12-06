@@ -579,7 +579,11 @@ def compare(run, services):
     json_mode = False
     if sequence_mode:
         with pdu_path.open() as stream:
-            json_mode = stream.read(1) == "{"
+            marker = stream.read(1)
+        json_requested = "mms::log_pdu_json=T" in (zeek_dir / "environment.txt").read_text()
+        if json_requested and marker not in ("", "{"):
+            raise ValueError("expected JSON in mms_pdu.log")
+        json_mode = marker == "{" or json_requested
     if services.intersection((*DOMAIN_SERVICES, *FILE_SERVICES)) and not json_mode:
         raise ValueError("domain and file comparison require per-PDU JSON")
     eve, flows = eve_pdus(run / "suricata/eve.json", services, json_mode)

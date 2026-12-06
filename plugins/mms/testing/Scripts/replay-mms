@@ -20,6 +20,7 @@ if (( $# )) && [[ $1 != --* ]]; then
 fi
 report_settings=()
 report_mode=
+report_port=
 log_pdu=F
 log_pdu_json=F
 while (( $# )); do
@@ -29,6 +30,7 @@ while (( $# )); do
             protocol=app-layer.protocols.iec61850-mms
             report_settings+=(--set "$protocol.detection-ports.dp=$2" --set "$protocol.detection-ports.sp=$2")
             report_mode=${report_mode:-detail}
+            report_port=$2
             shift 2
             ;;
         --mms-report-mode)
@@ -93,7 +95,7 @@ echo "Zeek working directory: $host:$remote" >&2
 scp -q -o BatchMode=yes -- "$out/input.pcap" "$host:$remote/input.pcap"
 
 # SSH passes a command string to the remote login shell. Quote each Bash argument.
-remote_cmd=$(printf '%q ' bash -s -- "$remote" "$zeek_tree" "$zeek_bin" "$(cat input.sha256)" "$log_pdu" "$log_pdu_json" "$report_mode")
+remote_cmd=$(printf '%q ' bash -s -- "$remote" "$zeek_tree" "$zeek_bin" "$(cat input.sha256)" "$log_pdu" "$log_pdu_json" "$report_mode" "$report_port")
 rc=0
 "${ssh_cmd[@]}" "$remote_cmd" <<'ZEEK_HOST' || rc=$?
 set -euo pipefail
@@ -156,6 +158,9 @@ event zeek_done() {
     print fmt("mms_pdu_count=%d", replay_mms_count);
 }
 OBSERVER
+if [[ $6 == T && -n $8 ]]; then
+    printf 'event zeek_init() { Analyzer::register_for_port(Analyzer::ANALYZER_TPKT, %s/tcp); }\n' "$8" >> count-pdus.zeek
+fi
 args=(-C -r "$work/input.pcap" local "$scripts" policy/misc/loaded-scripts "$PWD/count-pdus.zeek" LogAscii::use_json=F)
 if [[ $5 == T ]]; then
     args+=(mms::log_pdu=T)
