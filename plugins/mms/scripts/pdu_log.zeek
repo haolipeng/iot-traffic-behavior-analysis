@@ -29,6 +29,12 @@ export {
         request_pdu_seq: count  &log &optional;
         error_class: string &optional;
         error_code: string &optional;
+        local_detail: int &optional;
+        max_serv_outstanding_calling: int &optional;
+        max_serv_outstanding_called: int &optional;
+        data_structure_nesting_level: int &optional;
+        version_number: int &optional;
+        supported_services: string &optional;
         result_count:    count  &log &optional;
         result_statuses: vector of string &log &optional;
         truncated:       bool   &log &optional;
@@ -121,6 +127,37 @@ function eve_confirmed_error(error: ServiceError, rec: PDURecord) {
         }
         return;
     }
+}
+
+function eve_initiate_fields(meta: ServiceMetadata, rec: PDURecord) {
+    if (meta?$initiate_request) {
+        local request = meta$initiate_request;
+        if (request?$localDetailCalling && request$localDetailCalling >= 0)
+            rec$local_detail = request$localDetailCalling;
+        if (request$proposedMaxServOutstandingCalling >= 0)
+            rec$max_serv_outstanding_calling = request$proposedMaxServOutstandingCalling;
+        if (request$proposedMaxServOutstandingCalled >= 0)
+            rec$max_serv_outstanding_called = request$proposedMaxServOutstandingCalled;
+        if (request?$proposedDataStructureNestingLevel && request$proposedDataStructureNestingLevel >= 0)
+            rec$data_structure_nesting_level = request$proposedDataStructureNestingLevel;
+        if (request$mmsInitRequestDetail$proposedVersionNumber >= 0)
+            rec$version_number = request$mmsInitRequestDetail$proposedVersionNumber;
+    }
+    else if (meta?$initiate_response) {
+        local response = meta$initiate_response;
+        if (response?$localDetailCalled && response$localDetailCalled >= 0)
+            rec$local_detail = response$localDetailCalled;
+        if (response$negociatedMaxServOutstandingCalling >= 0)
+            rec$max_serv_outstanding_calling = response$negociatedMaxServOutstandingCalling;
+        if (response$negociatedMaxServOutstandingCalled >= 0)
+            rec$max_serv_outstanding_called = response$negociatedMaxServOutstandingCalled;
+        if (response?$negociatedDataStructureNestingLevel && response$negociatedDataStructureNestingLevel >= 0)
+            rec$data_structure_nesting_level = response$negociatedDataStructureNestingLevel;
+        if (response$mmsInitResponseDetail$negociatedVersionNumber >= 0)
+            rec$version_number = response$mmsInitResponseDetail$negociatedVersionNumber;
+    }
+    if (meta?$initiate_services_supported)
+        rec$supported_services = string_to_ascii_hex(meta$initiate_services_supported);
 }
 
 const name_list_object_classes: vector of string = vector(
@@ -367,6 +404,7 @@ event pdu_decoded(c: connection, direction: string, pdu_seq: count, ts: time,
     if (log_pdu_json) {
         if (metadata?$confirmed_error)
             eve_confirmed_error(metadata$confirmed_error, rec);
+        eve_initiate_fields(metadata, rec);
         if (metadata?$read_request) {
             local variables = eve_read_variables(metadata$read_request);
             if (|variables| > 0)

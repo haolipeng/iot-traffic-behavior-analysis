@@ -23,6 +23,24 @@ constexpr size_t name_list_identifier_limit = 128;
 using detail::BerField;
 using detail::next_field;
 
+std::string_view read_initiate_services(std::string_view bytes) {
+    BerField pdu;
+    if (!next_field(bytes, pdu))
+        return {};
+
+    BerField field;
+    while (next_field(pdu.value, field)) {
+        if (field.tag != 0xa4)
+            continue;
+        BerField detail;
+        while (next_field(field.value, detail)) {
+            if (detail.tag == 0x82 && detail.value.size() > 1)
+                return detail.value.substr(1);
+        }
+    }
+    return {};
+}
+
 struct ConfirmedFields {
     uint32_t invoke_id;
     BerField service;
@@ -303,6 +321,15 @@ void Analyzer::DeliverPacket(int len, const u_char* data, bool orig, uint64_t, c
             pdu->AsRecordVal()->AssignField("obtain_source_server", make_intrusive<StringVal>(*repair->source_server));
         if (repair->unsupported_access)
             pdu->AsRecordVal()->AssignField("report_unsupported_access", static_cast<uint64_t>(*repair->unsupported_access));
+    }
+    if (pdu && raw && (raw->present == MMSpdu_PR_initiate_RequestPDU ||
+                       raw->present == MMSpdu_PR_initiate_ResponsePDU)) {
+        // Preserve the BER bytes, including bits outside the named service set.
+        const auto bitmap = read_initiate_services(
+            {reinterpret_cast<const char*>(data), static_cast<size_t>(len)});
+        if (!bitmap.empty())
+            pdu->AsRecordVal()->AssignField("initiate_services_supported",
+                make_intrusive<StringVal>(bitmap.size(), bitmap.data()));
     }
     if (pdu)
         zeek::BifEvent::mms::enqueue_mms_pdu(this, Conn(), orig, pdu);

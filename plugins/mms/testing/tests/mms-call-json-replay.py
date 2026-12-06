@@ -16,10 +16,7 @@ def load_run(run):
         return source, [json.loads(line) for line in target]
 
 
-def check_call(source, target, kind, invoke, direction):
-    (event, expected), = [(event, row) for event, row in source
-                          if row["pdu_type"] == kind and row.get("invoke_id") == invoke]
-    actual, = [row for row in target if row["pdu_type"] == kind and row.get("invoke_id") == invoke]
+def check_direction(event, actual, direction):
     conn = actual["id"]
     orig = (conn["orig_h"], conn["orig_p"]["port"])
     resp = (conn["resp_h"], conn["resp_p"]["port"])
@@ -28,6 +25,13 @@ def check_call(source, target, kind, invoke, direction):
         endpoints = resp, orig
     assert actual["direction"] == direction, actual
     assert endpoints == ((event["src_ip"], event["src_port"]), (event["dest_ip"], event["dest_port"])), actual
+
+
+def check_call(source, target, kind, invoke, direction):
+    (event, expected), = [(event, row) for event, row in source
+                          if row["pdu_type"] == kind and row.get("invoke_id") == invoke]
+    actual, = [row for row in target if row["pdu_type"] == kind and row.get("invoke_id") == invoke]
+    check_direction(event, actual, direction)
     return expected, actual
 
 
@@ -60,6 +64,20 @@ def check_orphan_write(root):
     assert response["write_results"] == expected["write_results"] == [{"success": True}], response
 
 
+def check_management(run, kinds):
+    source, target = load_run(run)
+    expected = [(event, row) for event, row in source if row["pdu_type"] in kinds]
+    actual = [row for row in target if row["pdu_type"] in kinds]
+    assert {row["pdu_type"] for _, row in expected} == kinds, expected
+    for (event, source_row), target_row in zip(expected, actual, strict=True):
+        direction = {"request": "orig_to_resp", "response": "resp_to_orig"}[source_row["direction"]]
+        check_direction(event, target_row, direction)
+        expected_fields = {key: value for key, value in source_row.items() if key != "direction"}
+        actual_fields = {key: value for key, value in target_row.items()
+                         if key not in {"ts", "uid", "id", "pdu_seq", "direction"}}
+        assert expected_fields == actual_fields, (run, expected_fields, actual_fields)
+
+
 if __name__ == "__main__":
     comparator, root = map(Path, sys.argv[1:])
     verify_run = runpy.run_path(str(comparator))["verify_run"]
@@ -67,3 +85,5 @@ if __name__ == "__main__":
         verify_run(root / name)
     check_error_calls(root)
     check_orphan_write(root)
+    check_management(root / "read-error", {"initiate_request", "initiate_response",
+                                           "conclude_request", "conclude_response"})
