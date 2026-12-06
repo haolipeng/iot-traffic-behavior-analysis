@@ -3,6 +3,10 @@ module mms;
 @load ./pairing_state
 
 const read_result_limit: count = 256;
+const file_pdu_services: set[string] = {
+    "file_open", "file_read", "file_close", "file_directory",
+    "obtain_file", "file_rename", "file_delete",
+};
 
 # 缓存按连接、请求方向和 invokeID 隔离。重叠使用同号时，相关
 # 终结报文都不能信任缓存的业务字段，直至该号的未完成调用耗尽。
@@ -62,6 +66,8 @@ event observe_call(c: connection, direction: string, pdu: MMSpdu, pdu_seq: count
         remember_call(c, direction, metadata$invoke_id, metadata$service,
                       request, pdu_seq);
         if (log_pdu) {
+            if (metadata$service in file_pdu_services)
+                metadata$file_request = request;
             if (request?$read)
                 metadata$read_request = request$read;
             else if (request?$write)
@@ -100,6 +106,8 @@ event observe_call(c: connection, direction: string, pdu: MMSpdu, pdu_seq: count
             if (pdu?$name_list_response)
                 metadata$name_list_response = pdu$name_list_response;
             local response = pdu$confirmed_ResponsePDU$confirmedServiceResponse;
+            if (log_pdu && metadata$service in file_pdu_services)
+                metadata$file_response = response;
             if (pdu?$var_attributes_response) {
                 metadata$var_attributes_response = pdu$var_attributes_response;
                 if (metadata$call_status == "matched" && call$choice?$getVariableAccessAttributes)

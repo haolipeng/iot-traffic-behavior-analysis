@@ -84,6 +84,8 @@ export {
         truncated: bool &optional;
         original_count: count &optional;
         truncation_reason: string &optional;
+        file_request: ConfirmedServiceRequest &optional;
+        file_response: ConfirmedServiceResponse &optional;
         domain_name: string &optional;
         domain_capabilities: vector of string &optional;
         domain_sharable: bool &optional;

@@ -9,6 +9,12 @@ export {
     ## Opt in to the new per-PDU format while service projections are ported.
     const log_pdu_json = F &redef;
 
+    type EveFileEntry: record {
+        file_name: string;
+        file_size: count;
+        file_last_modified: string &optional;
+    };
+
     type PDURecord: record {
         ts:        time    &log;
         uid:       string  &log;
@@ -51,6 +57,20 @@ export {
         variable_count: count &optional;
         variable_list_truncated: bool &optional;
         variable_list_truncation_reason: string &optional;
+        file_name: string &optional;
+        file_new_name: string &optional;
+        file_source_name: string &optional;
+        file_destination_name: string &optional;
+        file_continue_after: string &optional;
+        file_initial_position: count &optional;
+        file_frsm_id: count &optional;
+        file_size: count &optional;
+        file_last_modified: string &optional;
+        file_data_length: count &optional;
+        file_more_follows: bool &optional;
+        files: vector of EveFileEntry &optional;
+        file_count: count &optional;
+        file_list_truncated: bool &optional;
         domain_name: string &optional;
         domain_capabilities: vector of string &optional;
         domain_sharable: bool &optional;
@@ -164,6 +184,76 @@ function eve_attribute_fields(meta: ServiceMetadata, rec: PDURecord) {
     }
 }
 
+function eve_file_name(name: FileName): string {
+    local segments: vector of string;
+    for (i in name) {
+        if (name[i] != "")
+            segments[|segments|] = name[i];
+    }
+    return join_string_vec(segments, "/");
+}
+
+function eve_file_request(req: ConfirmedServiceRequest, rec: PDURecord) {
+    if (req?$fileRename) {
+        rec$file_name = eve_file_name(req$fileRename$currentFileName);
+        rec$file_new_name = eve_file_name(req$fileRename$newFileName);
+    }
+    else if (req?$fileDelete)
+        rec$file_name = eve_file_name(req$fileDelete);
+    else if (req?$obtainFile) {
+        rec$file_name = eve_file_name(req$obtainFile$sourceFile);
+        rec$file_source_name = rec$file_name;
+        rec$file_destination_name = eve_file_name(req$obtainFile$destinationFile);
+    }
+    else if (req?$fileDirectory) {
+        if (req$fileDirectory?$fileSpecification)
+            rec$file_name = eve_file_name(req$fileDirectory$fileSpecification);
+        if (req$fileDirectory?$continueAfter)
+            rec$file_continue_after = eve_file_name(req$fileDirectory$continueAfter);
+    }
+    else if (req?$fileOpen && req$fileOpen$initialPosition >= 0) {
+        rec$file_name = eve_file_name(req$fileOpen$fileName);
+        rec$file_initial_position = to_count(fmt("%d", req$fileOpen$initialPosition));
+    }
+    else if (req?$fileRead && req$fileRead >= 0)
+        rec$file_frsm_id = to_count(fmt("%d", req$fileRead));
+}
+
+function eve_file_response(resp: ConfirmedServiceResponse, rec: PDURecord) {
+    if (resp?$fileOpen && resp$fileOpen$frsmID >= 0) {
+        rec$file_frsm_id = to_count(fmt("%d", resp$fileOpen$frsmID));
+        local attrs = resp$fileOpen$fileAttributes;
+        if (attrs$sizeOfFile >= 0)
+            rec$file_size = to_count(fmt("%d", attrs$sizeOfFile));
+        if (attrs?$lastModified)
+            rec$file_last_modified = attrs$lastModified;
+    }
+    else if (resp?$fileRead) {
+        rec$file_data_length = |resp$fileRead$fileData|;
+        rec$file_more_follows = resp$fileRead$moreFollows;
+    }
+    else if (resp?$fileDirectory) {
+        local data = resp$fileDirectory;
+        local files: vector of EveFileEntry;
+        for (i in data$listOfDirectoryEntry) {
+            if (i >= 64)
+                break;
+            local entry = data$listOfDirectoryEntry[i];
+            if (entry$fileAttributes$sizeOfFile < 0)
+                return;
+            local file_entry: EveFileEntry = [$file_name=eve_file_name(entry$filename),
+                                              $file_size=to_count(fmt("%d", entry$fileAttributes$sizeOfFile))];
+            if (entry$fileAttributes?$lastModified)
+                file_entry$file_last_modified = entry$fileAttributes$lastModified;
+            files[i] = file_entry;
+        }
+        rec$files = files;
+        rec$file_count = |files|;
+        rec$file_list_truncated = |data$listOfDirectoryEntry| > |files|;
+        rec$file_more_follows = data$moreFollows;
+    }
+}
+
 global pdu_json_file: file;
 
 event zeek_init() &priority=5 {
@@ -220,6 +310,10 @@ event pdu_decoded(c: connection, direction: string, pdu_seq: count, ts: time,
         }
         eve_name_list_fields(metadata, rec);
         eve_attribute_fields(metadata, rec);
+        if (metadata?$file_request)
+            eve_file_request(metadata$file_request, rec);
+        if (metadata?$file_response)
+            eve_file_response(metadata$file_response, rec);
         print pdu_json_file, to_json(rec) + "\n";
         return;
     }
