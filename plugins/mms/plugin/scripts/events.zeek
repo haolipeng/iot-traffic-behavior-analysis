@@ -81,6 +81,7 @@ export {
         call_status: string &optional;
         request_service: string &optional;
         request_pdu_seq: count &optional;
+        confirmed_error: ServiceError &optional;
         result_count: count &optional;
         result_statuses: vector of string &optional;
         truncated: bool &optional;
@@ -339,8 +340,11 @@ function service_metadata(pdu: MMSpdu): ServiceMetadata {
     if (pdu?$unconfirmed_PDU)
         return [$pdu_type="unconfirmed",
                 $service=selected_service(record_fields(pdu$unconfirmed_PDU$unconfirmedService))];
-    if (pdu?$confirmed_ErrorPDU)
-        return [$pdu_type="confirmed_error", $service="-", $invoke_id=pdu$confirmed_ErrorPDU$invokeID];
+    if (pdu?$confirmed_ErrorPDU) {
+        local error = pdu$confirmed_ErrorPDU;
+        return [$pdu_type="confirmed_error", $service="-", $invoke_id=error$invokeID,
+                $confirmed_error=error$serviceError];
+    }
     if (pdu?$rejectPDU) {
         local metadata: ServiceMetadata = [$pdu_type="reject", $service="-"];
         if (pdu$rejectPDU?$originalInvokeID)
