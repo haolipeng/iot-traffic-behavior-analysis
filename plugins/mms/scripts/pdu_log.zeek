@@ -32,6 +32,25 @@ export {
         write_item_count_mismatch: bool &log &optional;
         name_list_request: string &log &optional;
         name_list_response: string &log &optional;
+        object_class: string &optional;
+        object_scope: string &optional;
+        domain: string &optional;
+        continue_after: string &optional;
+        identifiers: vector of string &optional;
+        identifier_count: count &optional;
+        more_follows: bool &optional;
+        name_list_truncated: bool &optional;
+        name_list_truncation_reason: string &optional;
+        name_list_parse_error: string &optional;
+        variable: EveObjectName &optional;
+        object_name: EveObjectName &optional;
+        mms_deletable: bool &optional;
+        type_description: string &optional;
+        type_description_tree: VariableTypeDescription &optional;
+        type_parse_error: string &optional;
+        variable_count: count &optional;
+        variable_list_truncated: bool &optional;
+        variable_list_truncation_reason: string &optional;
         domain_name: string &optional;
         domain_capabilities: vector of string &optional;
         domain_sharable: bool &optional;
@@ -50,13 +69,15 @@ const name_list_object_classes: vector of string = vector(
     "journal", "domain", "program_invocation", "operator_station"
 );
 
-function project_name_list_request(request: GetNameList_Request): string {
-    local fields: record {
-        object_class: string &optional;
-        object_scope: string &optional;
-        domain: string &optional;
-        continue_after: string &optional;
-    };
+type EveNameListRequest: record {
+    object_class: string &optional;
+    object_scope: string &optional;
+    domain: string &optional;
+    continue_after: string &optional;
+};
+
+function project_name_list_request(request: GetNameList_Request): EveNameListRequest {
+    local fields: EveNameListRequest;
     if (request$extendedObjectClass?$objectClass) {
         local id = enum_to_int(request$extendedObjectClass$objectClass);
         fields$object_class = id >= 0 && id < |name_list_object_classes| ?
@@ -72,7 +93,75 @@ function project_name_list_request(request: GetNameList_Request): string {
         fields$object_scope = "aa_specific";
     if (request?$continueAfter)
         fields$continue_after = request$continueAfter;
-    return to_json(fields);
+    return fields;
+}
+
+function eve_name_list_fields(meta: ServiceMetadata, rec: PDURecord) {
+    if (meta?$name_list_request) {
+        local req = project_name_list_request(meta$name_list_request);
+        if (req?$object_class)
+            rec$object_class = req$object_class;
+        if (req?$object_scope)
+            rec$object_scope = req$object_scope;
+        if (req?$domain)
+            rec$domain = req$domain;
+        if (req?$continue_after)
+            rec$continue_after = req$continue_after;
+    }
+    else if (meta?$name_list_response) {
+        local resp = meta$name_list_response;
+        if (resp?$identifiers && |resp$identifiers| > 0)
+            rec$identifiers = resp$identifiers;
+        rec$identifier_count = resp$identifier_count;
+        rec$more_follows = resp$more_follows;
+        rec$name_list_truncated = resp$name_list_truncated;
+        if (resp?$name_list_truncation_reason)
+            rec$name_list_truncation_reason = resp$name_list_truncation_reason;
+        if (resp?$name_list_parse_error)
+            rec$name_list_parse_error = resp$name_list_parse_error;
+    }
+}
+
+function eve_attribute_fields(meta: ServiceMetadata, rec: PDURecord) {
+    if (meta?$var_attributes_observed_request && meta$var_attributes_observed_request?$name)
+        rec$variable = eve_object_name(meta$var_attributes_observed_request$name);
+    else if (meta?$var_attributes_response) {
+        local attr = meta$var_attributes_response;
+        rec$mms_deletable = attr$mms_deletable;
+        if (attr?$type_description)
+            rec$type_description = attr$type_description;
+        if (attr?$type_description_tree)
+            rec$type_description_tree = attr$type_description_tree;
+        if (attr?$type_parse_error)
+            rec$type_parse_error = attr$type_parse_error;
+    }
+    else if (meta?$varlist_observed_request)
+        rec$object_name = eve_object_name(meta$varlist_observed_request);
+    else if (meta?$varlist_deletable_without_members) {
+        rec$mms_deletable = meta$varlist_deletable_without_members;
+        rec$variable_list_truncated = F;
+    }
+    else if (meta?$varlist_response) {
+        local resp = meta$varlist_response;
+        local names: vector of EveObjectName;
+        rec$mms_deletable = resp$mmsDeletable;
+        rec$variable_list_truncated = F;
+        for (i in resp$listOfVariable) {
+            local spec = resp$listOfVariable[i]$variableSpecification;
+            if (!spec?$name)
+                next;
+            if (|names| == 256) {
+                rec$variable_list_truncated = T;
+                rec$variable_list_truncation_reason = "variable_limit";
+                break;
+            }
+            names[|names|] = eve_object_name(spec$name);
+        }
+        if (|names| > 0) {
+            rec$variable_count = |names|;
+            rec$variables = names;
+        }
+    }
 }
 
 global pdu_json_file: file;
@@ -129,6 +218,8 @@ event pdu_decoded(c: connection, direction: string, pdu_seq: count, ts: time,
             rec$domain_data_length = metadata$domain_data_length;
             rec$domain_more_follows = metadata$domain_more_follows;
         }
+        eve_name_list_fields(metadata, rec);
+        eve_attribute_fields(metadata, rec);
         print pdu_json_file, to_json(rec) + "\n";
         return;
     }
@@ -143,7 +234,7 @@ event pdu_decoded(c: connection, direction: string, pdu_seq: count, ts: time,
     if (metadata?$write_response)
         rec$write_results = project_write_response(metadata$write_response);
     if (metadata?$name_list_request)
-        rec$name_list_request = project_name_list_request(metadata$name_list_request);
+        rec$name_list_request = to_json(project_name_list_request(metadata$name_list_request));
     if (metadata?$name_list_response)
         rec$name_list_response = to_json(metadata$name_list_response);
     Log::write(LOG_PDU, rec);

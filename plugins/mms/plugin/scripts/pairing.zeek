@@ -68,6 +68,10 @@ event observe_call(c: connection, direction: string, pdu: MMSpdu, pdu_seq: count
                 metadata$write_request = request$write;
             else if (request?$getNameList)
                 metadata$name_list_request = request$getNameList;
+            else if (request?$getVariableAccessAttributes)
+                metadata$var_attributes_observed_request = request$getVariableAccessAttributes;
+            else if (request?$getNamedVariableListAttributes)
+                metadata$varlist_observed_request = request$getNamedVariableListAttributes;
             else if (request?$initiateDownloadSequence) {
                 local initiation = request$initiateDownloadSequence;
                 if (|initiation$listOfCapabilities| <= 64) {

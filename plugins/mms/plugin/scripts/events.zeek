@@ -97,6 +97,8 @@ export {
         name_list_response: NameListResponseProjection &optional;
         var_attributes_response: VariableAttributesProjection &optional;
         var_attributes_request: GetVariableAccessAttributes_Request &optional;
+        var_attributes_observed_request: GetVariableAccessAttributes_Request &optional;
+        varlist_observed_request: GetNamedVariableListAttributes_Request &optional;
         var_attributes_decoded: GetVariableAccessAttributes_Response &optional;
         varlist_response: GetNamedVariableListAttributes_Response &optional;
         varlist_deletable_without_members: bool &optional;
