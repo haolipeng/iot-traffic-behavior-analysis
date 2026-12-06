@@ -68,6 +68,18 @@ event observe_call(c: connection, direction: string, pdu: MMSpdu, pdu_seq: count
                 metadata$write_request = request$write;
             else if (request?$getNameList)
                 metadata$name_list_request = request$getNameList;
+            else if (request?$initiateDownloadSequence) {
+                local initiation = request$initiateDownloadSequence;
+                if (|initiation$listOfCapabilities| <= 64) {
+                    metadata$domain_name = initiation$domainName;
+                    metadata$domain_capabilities = initiation$listOfCapabilities;
+                    metadata$domain_sharable = initiation$sharable;
+                }
+            }
+            else if (request?$downloadSegment && |request$downloadSegment| > 0)
+                metadata$domain_name = request$downloadSegment;
+            else if (request?$terminateDownloadSequence && !request$terminateDownloadSequence?$discard)
+                metadata$domain_name = request$terminateDownloadSequence$domainName;
         }
     }
     else if (pdu?$confirmed_ResponsePDU || pdu?$confirmed_ErrorPDU) {
@@ -109,6 +121,10 @@ event observe_call(c: connection, direction: string, pdu: MMSpdu, pdu_seq: count
                     metadata$original_count = read_result_limit;
                     metadata$truncation_reason = "access_result_limit";
                 }
+            }
+            else if (log_pdu && response?$downloadSegment && response$downloadSegment$loadData?$non_coded) {
+                metadata$domain_data_length = |response$downloadSegment$loadData$non_coded|;
+                metadata$domain_more_follows = response$downloadSegment$moreFollows;
             }
             else if (response?$write) {
                 metadata$write_response = response$write;

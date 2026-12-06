@@ -32,6 +32,11 @@ export {
         write_item_count_mismatch: bool &log &optional;
         name_list_request: string &log &optional;
         name_list_response: string &log &optional;
+        domain_name: string &optional;
+        domain_capabilities: vector of string &optional;
+        domain_sharable: bool &optional;
+        domain_data_length: count &optional;
+        domain_more_follows: bool &optional;
         variables: vector of EveObjectName &optional;
         results: vector of EveAccessResult &optional;
     };
@@ -114,6 +119,16 @@ event pdu_decoded(c: connection, direction: string, pdu_seq: count, ts: time,
         }
         if (metadata?$read_response)
             rec$results = eve_access_results(metadata$read_response$listOfAccessResult, rec$result_count);
+        if (metadata?$domain_name)
+            rec$domain_name = metadata$domain_name;
+        if (metadata?$domain_capabilities) {
+            rec$domain_capabilities = metadata$domain_capabilities;
+            rec$domain_sharable = metadata$domain_sharable;
+        }
+        if (metadata?$domain_data_length) {
+            rec$domain_data_length = metadata$domain_data_length;
+            rec$domain_more_follows = metadata$domain_more_follows;
+        }
         print pdu_json_file, to_json(rec) + "\n";
         return;
     }

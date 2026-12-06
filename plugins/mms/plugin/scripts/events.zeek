@@ -84,6 +84,11 @@ export {
         truncated: bool &optional;
         original_count: count &optional;
         truncation_reason: string &optional;
+        domain_name: string &optional;
+        domain_capabilities: vector of string &optional;
+        domain_sharable: bool &optional;
+        domain_data_length: count &optional;
+        domain_more_follows: bool &optional;
         read_request: Read_Request &optional;
         read_response: Read_Response &optional;
         write_request: Write_Request &optional;

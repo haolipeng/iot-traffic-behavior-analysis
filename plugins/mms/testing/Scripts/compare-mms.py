@@ -32,6 +32,7 @@ PDU_COLUMNS = "seq ts uid orig_h orig_p resp_h resp_p is_orig pdu_type service i
 NAME_LIST_REQUEST_FIELDS = ("object_class", "object_scope", "domain", "continue_after")
 NAME_LIST_RESPONSE_FIELDS = ("identifier_count", "more_follows", "name_list_truncated",
                              "name_list_truncation_reason", "name_list_parse_error")
+DOMAIN_SERVICES = ("initiate_download_sequence", "download_segment", "terminate_download_sequence")
 VAR_ATTRIBUTES = "get_variable_access_attributes"
 VARLIST_ATTRIBUTES = "get_named_variable_list_attributes"
 ATTRIBUTE_LOGS = {
@@ -56,7 +57,7 @@ def verify_run(run):
             raise ValueError(f"{side} replay did not complete successfully")
 
 
-def eve_pdus(path, services):
+def eve_pdus(path, services, json_mode=False):
     groups = defaultdict(list)
     connections = defaultdict(set)
     pending = {}
@@ -75,7 +76,8 @@ def eve_pdus(path, services):
             connections[frozenset((src, dst))].add(identity)
             service_projection = service in ("write", "get_name_list", *ATTRIBUTE_LOGS) and kind in (
                 "confirmed_request", "confirmed_response")
-            if service not in services or (not service_projection and (service, kind) not in OPERATIONS.values()):
+            if service not in services or (not json_mode and not service_projection
+                                           and (service, kind) not in OPERATIONS.values()):
                 continue
             variables = pdu.get("variables")
             if kind == "confirmed_request":
@@ -569,7 +571,6 @@ def pair_json(left, right, logged):
 
 def compare(run, services):
     verify_run(run)
-    eve, flows = eve_pdus(run / "suricata/eve.json", services)
     zeek_dir = run / "zeek"
     pdu_path = zeek_dir / "mms_pdu.log"
     sequence_mode = pdu_path.exists()
@@ -577,6 +578,9 @@ def compare(run, services):
     if sequence_mode:
         with pdu_path.open() as stream:
             json_mode = stream.read(1) == "{"
+    if services.intersection(DOMAIN_SERVICES) and not json_mode:
+        raise ValueError("domain service comparison requires per-PDU JSON")
+    eve, flows = eve_pdus(run / "suricata/eve.json", services, json_mode)
     zeek, uids, pdu_metadata = zeek_pdus(zeek_dir, services, sequence_mode, json_mode)
     rows = defaultdict(list)
     if not json_mode:
@@ -625,7 +629,7 @@ def compare(run, services):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", type=Path, help="output directory of replay-mms")
-    parser.add_argument("--service", choices=("read", "write", "information_report", "get_name_list", *ATTRIBUTE_LOGS),
+    parser.add_argument("--service", choices=("read", "write", "information_report", "get_name_list", *ATTRIBUTE_LOGS, *DOMAIN_SERVICES),
                         action="append",
                         help="compare only this service (repeatable, defaults to Read and InformationReport)")
     args = parser.parse_args()
