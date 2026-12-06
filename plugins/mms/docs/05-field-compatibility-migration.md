@@ -45,6 +45,47 @@ python3 plugins/mms/testing/Scripts/compare-mms.py "$out" --all-services
 
 试运行的 JSON 文件由插件脚本直接写入。默认切换前还需验证生产采集链路和日志轮转，按全覆盖矩阵核对未通过项。
 
+### 服务及 PDU 方向覆盖
+
+[#138](https://github.com/haolipeng/suricata-8.0.4-study/issues/138) 的 [样本清单](../testing/Files/mms-service-json-directions.tsv) 给出每份抓包的预期服务和 PDU 类型。在 Suricata 8.0.4 与 Zeek 9.0.1 上回放了 44 份 `suricata-verify` 样本（`095a4eae`）和 7 份补充的合成抓包。51 份抓包的双端回放均退出 `0`，输入 SHA-256 一致。
+
+| PDU 类型 | 新版 JSON 同包匹配 | 源码或旧格式证据 | 未通过 |
+| --- | ---: | ---: | ---: |
+| Confirmed 请求 | 41 | 0 | 0 |
+| Confirmed 响应 | 41 | 0 | 0 |
+| Unconfirmed | 3 | 0 | 0 |
+
+响应标签 29–35 的七个合成正例均匹配。域下载样本的两个空体响应也匹配，`initiate_download_sequence` 和 `terminate_download_sequence` 的调用号分别为 301、304，对应 `pdu_seq` 4、10。已命名的 Unconfirmed 报文保留实际方向并省略调用号。日志契约测试核对了可分发的未命名服务以 `unknown` 记录、调用号 `0` 保留，以及同一连接内只有一条记录使用给定的 PDU 序号。
+
+全服务检查中，`mms-expect-gva-basic` 有两条仅 EVE 可见的 `unknown` 响应（第 5、7 行），`mms-expect-information-report-variables` 有四条仅 EVE 可见的 `unknown` PDU（第 173、174、176、177 行）。两份抓包的 `--all-services` 检查均退出 `1` 并报告 `zeek_pdu_missing`。已命名方向的矩阵计入同包匹配，保留未命名差异计数。原始日志可按抓包回放目录查看。
+
+从 Zeek 插件仓库根目录运行以下命令。将 `verify_repo` 指向对应版本的 suricata-verify 仓库，`zeek_bin` 选用目标宿主上加载当前插件产物的 Zeek 入口。
+
+```bash
+testing=plugins/mms/testing
+out=$(mktemp -d)
+manifest="$testing/Files/mms-service-json-directions.tsv"
+python3 "$testing/Scripts/generate-json-coverage-pcaps.py" \
+    "$verify_repo/util/generate_mms_service_pcaps.py" "$out/synthetic"
+while IFS= read -r pcap; do
+    name=$(basename "$(dirname "$pcap")")
+    options=(--log-pdu-json)
+    case "$pcap" in
+        synthetic/*) input="$out/$pcap" ;;
+        *) input="$verify_repo/tests-industrial/mms/$pcap" ;;
+    esac
+    if [[ $name == mms-expect-information-report-variables ]]; then
+        options+=(--mms-report-port 1102 --mms-report-mode detail)
+    fi
+    "$testing/Scripts/replay-mms" "$input" "$out/$name" \
+        "$suricata_repo" "$zeek_host" "$zeek_repo" "$zeek_bin" "${options[@]}" || exit
+done < <(tail -n +2 "$manifest" | cut -f1 | sort -u)
+python3 "$testing/tests/mms-service-json-directions.py" \
+    "$testing/Scripts/compare-mms.py" "$manifest" "$out" > "$out/coverage.tsv"
+```
+
+矩阵检查器复用逐报文比对，输出输入 SHA-256、EVE 和 Zeek 日志位置及 PDU 序号。删除 Identify 回放的 JSON 日志后运行该检查，退出 `1` 并指出对应输入。目标宿主上运行插件测试时，将对应的回放目录传给 `MMS_JSON_SERVICE_REPLAYS` 可启用矩阵检查。
+
 ## 旧版逐 PDU TSV 与业务明细
 
 `mms::log_pdu` 默认关闭。在线策略可设置 `redef mms::log_pdu = T;`，离线回放可向 `testing/Scripts/replay-mms` 传入 `--log-pdu`。开启后，每个解码进入 `mms_pdu` 事件的报文写一条 `mms_pdu.log`，记录时间、连接 UID 与端点、方向、PDU 类型、服务名和可用的调用号。
