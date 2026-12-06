@@ -61,6 +61,8 @@ export {
         file_new_name: string &optional;
         file_source_name: string &optional;
         file_destination_name: string &optional;
+        file_source_server_present: bool &optional;
+        file_source_server_raw: string &optional;
         file_continue_after: string &optional;
         file_initial_position: count &optional;
         file_frsm_id: count &optional;
@@ -82,6 +84,7 @@ export {
         results: vector of EveAccessResult &optional;
         variable_list_name: EveObjectName &optional;
         iec61850_report: EveReport &optional;
+        variable_access_unsupported_tag: count &optional;
     };
 
     global log_mms_pdu: event(rec: PDURecord);
@@ -364,8 +367,15 @@ event pdu_decoded(c: connection, direction: string, pdu_seq: count, ts: time,
             eve_file_request(metadata$file_request, rec);
         if (metadata?$file_response)
             eve_file_response(metadata$file_response, rec);
-        if (log_pdu_information_report && metadata?$information_report)
+        if (metadata?$obtain_source_server) {
+            rec$file_source_server_present = T;
+            rec$file_source_server_raw = string_to_ascii_hex(metadata$obtain_source_server);
+        }
+        if (log_pdu_information_report && metadata?$information_report) {
             eve_information_report(metadata$information_report, rec);
+            if (metadata?$report_unsupported_access)
+                rec$variable_access_unsupported_tag = metadata$report_unsupported_access;
+        }
         print pdu_json_file, to_json(rec) + "\n";
         return;
     }

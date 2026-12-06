@@ -67,6 +67,8 @@ export {
     };
 
     redef record MMSpdu += {
+        obtain_source_server: string &optional;
+        report_unsupported_access: count &optional;
         name_list_response: NameListResponseProjection &optional;
         var_attributes_response: VariableAttributesProjection &optional;
         varlist_deletable_without_members: bool &optional;
@@ -84,6 +86,8 @@ export {
         truncated: bool &optional;
         original_count: count &optional;
         truncation_reason: string &optional;
+        obtain_source_server: string &optional;
+        report_unsupported_access: count &optional;
         file_request: ConfirmedServiceRequest &optional;
         file_response: ConfirmedServiceResponse &optional;
         domain_name: string &optional;

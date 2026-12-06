@@ -27,3 +27,14 @@ for name, service, field, expected_value in (
     run = directory / ("mms-expect-service-" + name)
     row, = compare(run, {service})
     assert row["status"] == "match" and row["actual"][field] == expected_value, (name, row["differences"])
+
+rows = list(compare(directory / "mms-expect-service-obtain-source-server", {"obtain_file"}))
+request, response = rows
+assert request["status"] == "match" and response["status"] == "match"
+assert request["actual"]["file_source_server_present"] is True
+assert request["actual"]["file_source_server_raw"] == "a007060528ca220201"
+
+row, = compare(directory / "mms-expect-service-report-unsupported-vas", {"information_report"})
+assert row["status"] == "match"
+assert row["actual"]["variable_access_unsupported_tag"] == 2
+assert not {"variables", "variable_list_name"} & row["actual"].keys()

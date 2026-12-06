@@ -157,6 +157,10 @@ event observe_call(c: connection, direction: string, pdu: MMSpdu, pdu_seq: count
     if (log_pdu && pdu?$unconfirmed_PDU && pdu$unconfirmed_PDU$unconfirmedService?$informationReport)
         metadata$information_report = pdu$unconfirmed_PDU$unconfirmedService$informationReport;
 
+    if (pdu?$obtain_source_server)
+        metadata$obtain_source_server = pdu$obtain_source_server;
+    if (pdu?$report_unsupported_access)
+        metadata$report_unsupported_access = pdu$report_unsupported_access;
     if (log_pdu)
         event pdu_decoded(c, direction, pdu_seq, ts, metadata);
 }

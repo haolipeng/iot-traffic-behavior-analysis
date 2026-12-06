@@ -77,6 +77,69 @@ std::string normalize_constructed_service(std::string_view bytes) {
     return normalized;
 }
 
+struct JsonRepair {
+    std::string payload;
+    std::optional<std::string_view> source_server;
+    std::optional<unsigned int> unsupported_access;
+};
+
+std::string wrap_field(std::string_view tag, std::string_view body) {
+    unsigned char length[1 + sizeof(ber_tlv_len_t)];
+    const auto size = der_tlv_length_serialize(body.size(), length, sizeof(length));
+    std::string encoded(tag);
+    encoded.append(reinterpret_cast<const char*>(length), size);
+    encoded.append(body);
+    return encoded;
+}
+
+std::optional<JsonRepair> repair_json_projection(std::string_view bytes) {
+    BerField pdu;
+    if (!next_field(bytes, pdu) || !bytes.empty())
+        return std::nullopt;
+
+    auto inner = pdu.value;
+    if (pdu.tag == 0xa0) {
+        BerField invoke, service, server, source, destination;
+        const auto invoke_begin = inner;
+        if (!next_field(inner, invoke) || invoke.tag != 0x02 || !detail::read_unsigned32(invoke.value))
+            return std::nullopt;
+        std::string invoke_field(invoke_begin.substr(0, invoke_begin.size() - inner.size()));
+        if (!next_field(inner, service) || service.tag != 0xbf || service.number != 46 || !inner.empty())
+            return std::nullopt;
+        auto file = service.value;
+        if (!next_field(file, server) || server.tag != 0xa0)
+            return std::nullopt;
+        const auto file_names = file;
+        if (!next_field(file, source) || source.tag != 0xa1 ||
+            !next_field(file, destination) || destination.tag != 0xa2 || !file.empty())
+            return std::nullopt;
+
+        // The generated ASN.1 type models only the two FileName fields. Keep
+        // the opaque optional ApplicationReference while decoding those names.
+        auto request = invoke_field + wrap_field("\xbf\x2e", file_names);
+        return JsonRepair{wrap_field("\xa0", request), server.value, std::nullopt};
+    }
+
+    if (pdu.tag == 0xa3) {
+        BerField report, selector, results;
+        if (!next_field(inner, report) || report.tag != 0xa0 || !inner.empty())
+            return std::nullopt;
+        auto report_fields = report.value;
+        if (!next_field(report_fields, selector) || selector.tag == 0xa0 || selector.tag == 0xa1)
+            return std::nullopt;
+        const auto results_field = report_fields;
+        if (!next_field(report_fields, results) || results.tag != 0xa0 || !report_fields.empty())
+            return std::nullopt;
+
+        // Decode the independent result list using an empty supported
+        // selector. A separate marker carries the original selector tag.
+        std::string repaired("\xa0\x00", 2);
+        repaired.append(results_field);
+        return JsonRepair{wrap_field("\xa3", wrap_field("\xa0", repaired)), std::nullopt, selector.number};
+    }
+    return std::nullopt;
+}
+
 std::optional<bool> inspect_varlist_without_members(std::string_view service) {
     // The source defaults an omitted mmsDeletable to false. Accept only the
     // missing-list form here, leaving malformed lists to the existing decoder.
@@ -197,9 +260,16 @@ void Analyzer::DeliverPacket(int len, const u_char* data, bool orig, uint64_t, c
     auto decoded = ber_decode(nullptr, &asn_DEF_MMSpdu, reinterpret_cast<void**>(&raw), data, len);
     const auto free_pdu = [](MMSpdu* pdu) { asn_DEF_MMSpdu.free_struct(&asn_DEF_MMSpdu, pdu, 0); };
     std::unique_ptr<MMSpdu, decltype(free_pdu)> decoded_pdu(raw, free_pdu);
+    std::optional<JsonRepair> repair;
     if (decoded.code != RC_OK && len > 0) {
-        const auto normalized = normalize_constructed_service(
-            {reinterpret_cast<const char*>(data), static_cast<size_t>(len)});
+        const std::string_view bytes{reinterpret_cast<const char*>(data), static_cast<size_t>(len)};
+        auto normalized = normalize_constructed_service(bytes);
+        const auto& json = id::find("mms::log_pdu_json");
+        if (normalized.empty() && json && json->GetVal() && json->GetVal()->AsBool()) {
+            repair = repair_json_projection(bytes);
+            if (repair)
+                normalized = std::move(repair->payload);
+        }
         if (!normalized.empty()) {
             raw = nullptr;
             decoded = ber_decode(nullptr, &asn_DEF_MMSpdu, reinterpret_cast<void**>(&raw),
@@ -227,6 +297,12 @@ void Analyzer::DeliverPacket(int len, const u_char* data, bool orig, uint64_t, c
     else if (!pdu && varlist_deletable_without_members) {
         pdu = recover_confirmed_response(invoke_id);
         pdu->AsRecordVal()->AssignField("varlist_deletable_without_members", *varlist_deletable_without_members);
+    }
+    if (pdu && repair) {
+        if (repair->source_server)
+            pdu->AsRecordVal()->AssignField("obtain_source_server", make_intrusive<StringVal>(*repair->source_server));
+        if (repair->unsupported_access)
+            pdu->AsRecordVal()->AssignField("report_unsupported_access", static_cast<uint64_t>(*repair->unsupported_access));
     }
     if (pdu)
         zeek::BifEvent::mms::enqueue_mms_pdu(this, Conn(), orig, pdu);

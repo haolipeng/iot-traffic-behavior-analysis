@@ -52,3 +52,17 @@ vas = context(1, context(0, b"RPT"), constructed=True)
 report_body = vas + context(0, value * 2050, constructed=True)
 report = context(3, context(0, report_body, constructed=True), constructed=True)
 emit("report_result_limit", 79, ((1, report),))
+
+# ApplicationReference with an AP title. Its content is opaque to EVE.
+server = context(0, context(0, ber(0x06, b"\x28\xca\x22\x02\x01"), constructed=True), constructed=True)
+source = context(1, ber(0x19, b"source.bin"), constructed=True)
+destination = context(2, ber(0x19, b"destination.bin"), constructed=True)
+obtain_request = confirmed(False, context(46, server + source + destination, constructed=True))
+obtain_response = confirmed(True, context(46))
+emit("obtain_source_server", 46, ((0, obtain_request), (1, obtain_response)))
+
+# A structurally valid but unsupported variable-access selector.
+unsupported = context(2)
+unsupported_report = context(3, context(0, unsupported + context(0, value, constructed=True),
+                                        constructed=True), constructed=True)
+emit("report_unsupported_vas", 79, ((1, unsupported_report),))
