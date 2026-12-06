@@ -19,6 +19,11 @@
 # @TEST-EXEC: zeek-cut invoke_id parse_status parse_error < generic/mms_error.log | awk '$1==10 {print $2,$3}' > named-log
 # @TEST-EXEC: printf 'partial request_response_unmatched\nok none\n' > expected
 # @TEST-EXEC: diff -u expected named-log
+# @TEST-EXEC: mkdir json
+# @TEST-EXEC: cd json && zeek -b "$PACKAGE/../plugin/scripts/__preload__.zeek" "$PACKAGE/../plugin/scripts/events.zeek" "$PACKAGE/var_access.zeek" "$PACKAGE/error.zeek" "$PACKAGE/pdu_log.zeek" %INPUT mms::test_pdu_dispatch=T mms::log_pdu=T mms::log_pdu_json=T
+# @TEST-EXEC: jq -se 'map(select(.pdu_type == "confirmed_error" and .invoke_id == 9) | .call_status) == ["ambiguous","ambiguous","matched"]' json/mms_pdu.log
+# @TEST-EXEC: jq -se 'any(.[]; .uid == "C3" and .pdu_type == "confirmed_error" and .invoke_id == 7 and .call_status == "unmatched")' json/mms_pdu.log
+# @TEST-EXEC: jq -se 'all(.[] | select(.call_status == "unmatched" or .call_status == "ambiguous"); ((has("request_service") or has("request_pdu_seq")) | not))' json/mms_pdu.log
 
 module mms;
 
