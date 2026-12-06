@@ -6,6 +6,7 @@ type EveObjectName: record {
     scope: string;
     item: string;
     domain: string &optional;
+    canonical: string &optional;
 };
 
 function eve_object_name(name: ObjectName): EveObjectName {
@@ -37,6 +38,8 @@ function eve_read_variables(request: Read_Request): vector of EveObjectName {
 type EveData: record {
     _type: string;
     value: any &optional;
+    canonical: string &optional;
+    parse_status: string &optional;
     value_hex: string &optional;
     format_width: count &optional;
     tag: count &optional;
@@ -203,7 +206,7 @@ function eve_access_results(items: vector of AccessResult, limit: count): vector
             break;
         local item = items[i];
         if (item?$success) {
-            local budget: DataTreeBudget;
+            local budget: DataTreeBudget = [$remaining=4096, $truncated=0];
             results[i] = [$success=T, $data=eve_data(item$success, budget, 0)];
         }
         else if (item?$failure) {

@@ -76,6 +76,8 @@ export {
         domain_sharable: bool &optional;
         domain_data_length: count &optional;
         domain_more_follows: bool &optional;
+        _write_items: vector of EveWriteItem &optional;
+        _write_results: vector of EveWriteResult &optional;
         variables: vector of EveObjectName &optional;
         results: vector of EveAccessResult &optional;
         variable_list_name: EveObjectName &optional;
@@ -313,9 +315,9 @@ event pdu_decoded(c: connection, direction: string, pdu_seq: count, ts: time,
         rec$request_service = metadata$request_service;
     if (metadata?$request_pdu_seq)
         rec$request_pdu_seq = metadata$request_pdu_seq;
-    if (metadata?$result_count)
+    if (metadata?$result_count && (!log_pdu_json || metadata$service != "write"))
         rec$result_count = metadata$result_count;
-    if (metadata?$result_statuses)
+    if (!log_pdu_json && metadata?$result_statuses)
         rec$result_statuses = metadata$result_statuses;
     if (metadata?$truncated)
         rec$truncated = metadata$truncated;
@@ -340,6 +342,18 @@ event pdu_decoded(c: connection, direction: string, pdu_seq: count, ts: time,
         if (metadata?$domain_data_length) {
             rec$domain_data_length = metadata$domain_data_length;
             rec$domain_more_follows = metadata$domain_more_follows;
+        }
+        if (metadata?$write_request) {
+            local projection = eve_write_request(metadata$write_request);
+            if (|projection$items| > 0)
+                rec$_write_items = projection$items;
+            if (projection$count_mismatch)
+                rec$write_item_count_mismatch = T;
+        }
+        if (metadata?$write_response) {
+            local write_results = eve_write_results(metadata$write_response);
+            if (|write_results| > 0)
+                rec$_write_results = write_results;
         }
         eve_name_list_fields(metadata, rec);
         eve_attribute_fields(metadata, rec);
