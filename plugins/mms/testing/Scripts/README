@@ -41,11 +41,11 @@ directory. Inside replay-tests.read-two-floats/ it retains:
   replay/zeek/mms_var_access.log     Original Zeek variable-access log
   replay/{suricata,zeek}/            Input hashes, engine logs and version/command metadata
   result.txt                        Checked SHA-256, PDU count, call ID, ordered objects and floats
-  value.err, missing.err             Diagnostics from the two negative controls
+  value.err                         Diagnostic for the altered Zeek reading
 
 Zeek also records loaded_scripts.log, config.sha256 and loaded-libraries.txt
-under replay/zeek/. The negative controls change the first Zeek float and
-then remove the Zeek variable-access log in the altered/ copy.
+under replay/zeek/. The test changes the first Zeek float in the altered/ copy
+to verify that the checker detects a wrong reading.
 
 Manual dual-engine replay
 
