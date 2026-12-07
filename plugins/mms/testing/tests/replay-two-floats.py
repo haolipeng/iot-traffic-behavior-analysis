@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Check the dual replay output for the archived two-float Read capture."""
+# Run a fresh replay and use a copy of its logs for the negative checks.
 # @TEST-REQUIRES: test -n "$MMS_READ_REPLAY"
 # @TEST-EXEC: replay-mms "${MMS_READ_REPLAY_PCAP:?}" "$PWD/replay" "${MMS_READ_REPLAY_SURICATA:?}" "${MMS_READ_REPLAY_ZEEK_HOST:?}" "${MMS_READ_REPLAY_ZEEK_CHECKOUT:?}" "${MMS_READ_REPLAY_ZEEK_BINARY:-}"
 # @TEST-EXEC: python3 %INPUT replay
@@ -41,6 +42,7 @@ def zeek_rows(path):
 
 
 def check(run):
+    # Match the archived pcap and both engines' input hashes to the reference capture.
     expect("archived input", hashlib.sha256((run / "input.pcap").read_bytes()).hexdigest(), CAPTURE_SHA256)
     for side in ["suricata", "zeek"]:
         expect(f"{side} input SHA", (run / side / "input.sha256").read_text().split(), [CAPTURE_SHA256, "-"])
@@ -52,6 +54,7 @@ def check(run):
         "initiate_request", "initiate_response", "confirmed_request", "confirmed_response",
         "conclude_request", "conclude_response",
     ])
+    # The middle two PDUs form the Read call between session setup and teardown.
     request, response = pdus[2:4]
     for pdu, direction in [(request, "request"), (response, "response")]:
         expect("EVE Read call", (pdu["service"], pdu["invoke_id"], pdu["direction"]), ("read", 1, direction))
@@ -62,12 +65,14 @@ def check(run):
         expect("EVE Read result", (item["success"], item["data"]["type"], item["data"]["value"]),
                (True, "floating-point", expected))
 
+    # Check PDU delivery and script loading before inspecting the variable log.
     zeek = run / "zeek"
     counts = [line for line in (zeek / "engine.log").read_text().splitlines() if line.startswith("mms_pdu_count=")]
     expect("Zeek PDU observer", counts, ["mms_pdu_count=6"])
     if not any(line.strip().endswith("/scripts/var_access.zeek")
                for line in (zeek / "loaded_scripts.log").read_text().splitlines()):
         raise ValueError("Zeek did not load the variable log script; inspect zeek/loaded_scripts.log")
+    # Zeek writes one row per variable in each direction, in request object order.
     rows = zeek_rows(zeek / "mms_var_access.log")
     expect("Zeek operations", [row["operation"] for row in rows], ["read_request"] * 2 + ["read"] * 2)
     expect("Zeek connection count", len({row["uid"] for row in rows}), 1)
@@ -80,6 +85,7 @@ def check(run):
         expect("Zeek response type", data["type"], "floating_point")
         literal = data["value"]
         expect("Zeek float prefix", literal[:2], "0x")
+        # The 0x08 format byte precedes four bytes of big-endian IEEE 754 binary32.
         raw = bytes.fromhex(literal[2:])
         expect("Zeek float size and format", (len(raw), raw[:1]), (5, b"\x08"))
         expect("Zeek response value", struct.unpack(">f", raw[1:])[0], expected)
