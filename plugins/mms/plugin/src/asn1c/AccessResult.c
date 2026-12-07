@@ -38,6 +38,7 @@ static const asn_TYPE_tag2member_t asn_MAP_AccessResult_tag2el_1[] = {
     { (ASN_TAG_CLASS_CONTEXT | (7 << 2)), 1, 0, 0 }, /* floating-point */
     { (ASN_TAG_CLASS_CONTEXT | (9 << 2)), 1, 0, 0 }, /* octet-string */
     { (ASN_TAG_CLASS_CONTEXT | (10 << 2)), 1, 0, 0 }, /* visible-string */
+    { (ASN_TAG_CLASS_CONTEXT | (11 << 2)), 1, 0, 0 }, /* generalized-time */
     { (ASN_TAG_CLASS_CONTEXT | (12 << 2)), 1, 0, 0 }, /* binary-time */
     { (ASN_TAG_CLASS_CONTEXT | (13 << 2)), 1, 0, 0 }, /* bcd */
     { (ASN_TAG_CLASS_CONTEXT | (14 << 2)), 1, 0, 0 }, /* booleanArray */
@@ -51,7 +52,7 @@ static asn_CHOICE_specifics_t asn_SPC_AccessResult_specs_1 = {
 	offsetof(struct AccessResult, present),
 	sizeof(((struct AccessResult *)0)->present),
 	asn_MAP_AccessResult_tag2el_1,
-	16,	/* Count of tags in the map */
+	17,	/* Count of tags in the map */
 	0,
 	-1	/* Extensions start */
 };

@@ -48,7 +48,8 @@ typedef enum Data_PR {
 	Data_PR_objId,
 	/* Extensions may appear below */
 	Data_PR_mMSString,
-	Data_PR_utc_time
+	Data_PR_utc_time,
+	Data_PR_generalized_time
 } Data_PR;
 
 /* Forward declarations */
@@ -87,6 +88,7 @@ typedef struct Data {
 		 */
 		MMSString_t	 mMSString;
 		UtcTime_t	 utc_time;
+		OCTET_STRING_t	 generalized_time;
 	} choice;
 	
 	/* Context for parsing across buffer boundaries */

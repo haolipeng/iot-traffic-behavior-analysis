@@ -30,6 +30,13 @@ for name, service, field, expected_value in (
     row, = compare(run, {service})
     assert row["status"] == "match" and row["actual"][field] == expected_value, (name, row["differences"])
 
+row, = compare(directory / "mms-expect-service-read-generalized-time", {"read"})
+assert row["status"] == "match", row
+assert row["actual"]["results"] == [
+    {"success": True, "data": {"type": "unknown", "tag": 11, "value_hex": b"20240101120000Z".hex()}},
+    {"success": True, "data": {"type": "boolean", "value": True}},
+], row
+
 rows = list(compare(directory / "mms-expect-service-obtain-source-server", {"obtain_file"}))
 request, response = rows
 assert request["status"] == "match" and response["status"] == "match"

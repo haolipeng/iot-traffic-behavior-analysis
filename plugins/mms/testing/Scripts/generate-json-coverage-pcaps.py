@@ -43,6 +43,11 @@ read_results = context(1, value * 257, constructed=True)
 read_response = confirmed(True, context(4, read_results, constructed=True))
 emit("read_result_limit", 4, ((1, read_response),))
 
+generalized_time = context(11, b"20240101120000Z")
+read_results = context(1, generalized_time + value, constructed=True)
+read_response = confirmed(True, context(4, read_results, constructed=True))
+emit("read_generalized_time", 4, ((1, read_response),))
+
 member = ber(0x30, context(0, context(0, b"member"), constructed=True))
 members = context(1, member * 257, constructed=True)
 attributes = confirmed(True, context(12, context(0, b"\xff") + members, constructed=True))
