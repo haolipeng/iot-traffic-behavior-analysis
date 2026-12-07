@@ -564,8 +564,17 @@ def pair_json(left, right, logged):
     zeek_line, row_key = right
     expected = {key: value for key, value in pdu.items() if key not in PDU_FIELDS}
     actual = {key: value for key, value in logged.items() if key not in ZEEK_METADATA}
-    differences = [key for key in sorted(expected.keys() | actual.keys())
-                   if key not in expected or key not in actual or not equal_json(expected[key], actual[key])]
+    compared = actual
+    if pdu.get("service") == "get_name_list" and pdu["pdu_type"] == "confirmed_response":
+        # EVE omits these wire diagnostics and represents zero names without an array.
+        additional = {"observed_identifier_count", "more_follows_present"} - expected.keys()
+        if ("identifiers" not in expected and expected.get("identifier_count") == 0
+                and expected.get("name_list_parse_error") != "missing_identifier_list"
+                and actual.get("identifiers") == []):
+            additional.add("identifiers")
+        compared = {key: value for key, value in actual.items() if key not in additional}
+    differences = [key for key in sorted(expected.keys() | compared.keys())
+                   if key not in expected or key not in compared or not equal_json(expected[key], compared[key])]
     return dict(status="member_mismatch" if differences else "match", expected=expected, actual=actual,
                 differences=differences, flow_id=flow_id, uid=row_key[0], pdu_seq=logged["pdu_seq"],
                 eve_lines=[eve_line], zeek_pdus=[zeek_line])

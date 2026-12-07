@@ -52,7 +52,9 @@ export {
         continue_after: string &optional;
         identifiers: vector of string &optional;
         identifier_count: count &optional;
+        observed_identifier_count: count &optional;
         more_follows: bool &optional;
+        more_follows_present: bool &optional;
         name_list_truncated: bool &optional;
         name_list_truncation_reason: string &optional;
         name_list_parse_error: string &optional;
@@ -207,10 +209,12 @@ function eve_name_list_fields(meta: ServiceMetadata, rec: PDURecord) {
     }
     else if (meta?$name_list_response) {
         local resp = meta$name_list_response;
-        if (resp?$identifiers && |resp$identifiers| > 0)
+        if (resp?$identifiers)
             rec$identifiers = resp$identifiers;
         rec$identifier_count = resp$identifier_count;
+        rec$observed_identifier_count = resp$observed_identifier_count;
         rec$more_follows = resp$more_follows;
+        rec$more_follows_present = resp$more_follows_present;
         rec$name_list_truncated = resp$name_list_truncated;
         if (resp?$name_list_truncation_reason)
             rec$name_list_truncation_reason = resp$name_list_truncation_reason;

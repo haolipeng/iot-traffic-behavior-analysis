@@ -41,6 +41,8 @@ python3 plugins/mms/testing/Scripts/compare-mms.py "$out" --all-services
 
 逐个服务验证可改用 `--service read` 等选项。比对器直接核对新版日志和 EVE，区分原生 JSON 数组、结果的类型与顺序，并用独立的 Zeek PDU 观测定位日志缺项。
 
+GetNameList 响应的 `identifier_count` 是保留数，`observed_identifier_count` 是遇到首个无效标识符前观察到的有效名称数。显式空列表输出 `identifiers=[]`，缺失列表省略该字段。`more_follows_present` 区分报文字段与默认值。回放比对核对两端共有字段，`mms-name-list-replay.py` 另行断言这些边界字段。
+
 用 `generate-json-coverage-pcaps.py` 补齐离线回放的正例。参数依次是 Suricata 验证仓库中的 `util/generate_mms_service_pcaps.py` 和生成目录，运行环境需要 Scapy。生成器复用已有会话模板。
 
 试运行的 JSON 文件由插件脚本直接写入。默认切换前还需验证生产采集链路和日志轮转，按全覆盖矩阵核对未通过项。
