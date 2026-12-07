@@ -1,0 +1,11 @@
+# @TEST-EXEC: replay-mms --local "${MMS_READ_REPLAY_PCAP:?set MMS_READ_REPLAY_PCAP to the reference capture}" "$PWD/replay" "${MMS_READ_REPLAY_SURICATA:?set MMS_READ_REPLAY_SURICATA to the built checkout}" "$PACKAGE/../../.." "${MMS_READ_REPLAY_ZEEK_BINARY:-}"
+# @TEST-EXEC: check-mms-read-two-floats replay > result.txt
+
+# @TEST-EXEC: cp -r replay altered
+# @TEST-EXEC: sed -i 's/0x08449a5000/0x08449a5001/g' altered/zeek/mms_var_access.log
+# @TEST-EXEC-FAIL: check-mms-read-two-floats altered 2> value.err
+# @TEST-EXEC: grep -F 'Zeek response value: expected 1234.5, got 1234.5001220703125' value.err
+
+# @TEST-EXEC: rm altered/zeek/mms_var_access.log
+# @TEST-EXEC-FAIL: check-mms-read-two-floats altered 2> missing.err
+# @TEST-EXEC: grep -F 'missing Zeek variable log: altered/zeek/mms_var_access.log' missing.err

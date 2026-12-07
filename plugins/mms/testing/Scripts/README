@@ -17,45 +17,45 @@ Use these from btest cases after a Zeek run generates logs. The `fields`,
 `enum`, and `empty` commands read Zeek ASCII logs with `zeek-cut`; `empty`
 accepts Zeek's standard unset (`-`) and empty string (`(empty)`) markers.
 
-Dual-engine offline replay
+MMS test entry points
 
-  replay-mms PCAP NEW_OUTPUT SURICATA_CHECKOUT SSH_HOST ZEEK_CHECKOUT [ZEEK_BINARY]
+Run from plugins/mms/testing with Zeek's bin directory and rg in PATH:
 
-Run on the Linux Suricata host, using Bash and batch-mode SSH/SCP to the
-Linux Zeek host. The source checkout supplies src/suricata and suricata.yaml.
-The target needs Bash, strace, an installed MMS plugin and its protocol stack.
-ZEEK_BINARY defaults to /usr/local/zeek/bin/zeek. Supply a fresh output path
-whose parent exists. Example from this testing directory:
+  make test
 
-  Scripts/replay-mms "$pcap" "$PWD/read-run-1" "$suri_tree" "$host" "$zeek_tree"
+The Zeek-only suite runs 33 tests. The dual-engine Read test uses a local copy
+of read_response_two_floats.pcap and the built Suricata checkout:
 
-input.pcap is the exact capture used by both processes. Each engine directory
-contains input.sha256, environment.txt, engine.log and its original logs.
-Zeek loads the target checkout's plugins/mms/scripts explicitly. Check
-loaded_scripts.log for policy paths, config.sha256 for the site and MMS log
-scripts, loaded-libraries.txt for native plugin paths and engine.log for the
-number of MMS PDUs delivered. Suricata uses an empty rule file and writes
-eve.json. Zeek writes ASCII logs. The remote scratch directory is removed
-after a successful copy; on failure the command reports its location.
+  MMS_READ_REPLAY_PCAP=/absolute/path/to/read_response_two_floats.pcap make test-replay
 
-For read_response_two_floats.pcap, verify the archived capture and its fields:
+By default, the test uses the sibling suricata-8.0.4-study checkout and
+/usr/local/zeek/bin/zeek. Set MMS_READ_REPLAY_SURICATA or
+MMS_READ_REPLAY_ZEEK_BINARY to use other absolute paths. The replay also needs
+Bash, Python 3, strace, and Zeek's MMS plugin and protocol stack.
 
-  python3 tests/replay-two-floats.py "$PWD/read-run-1"
+Each test-replay invocation prints a fresh .tmp-replay/run.* evidence
+directory. Inside replay-tests.read-two-floats/ it retains:
 
-Repeat into a second fresh directory and check both. The checker prints the
-ordered objects and decoded float values.
+  replay/input.pcap                  Capture read by both engines, one after the other
+  replay/suricata/eve.json           Original EVE log
+  replay/zeek/mms_var_access.log     Original Zeek variable-access log
+  replay/{suricata,zeek}/            Input hashes, engine logs and version/command metadata
+  result.txt                        Checked SHA-256, PDU count, call ID, ordered objects and floats
+  value.err, missing.err             Diagnostics from the two negative controls
 
-From this testing directory on the Suricata host, enable the btest smoke case
-with the input and checkout paths used for replay:
+Zeek also records loaded_scripts.log, config.sha256 and loaded-libraries.txt
+under replay/zeek/. The negative controls change the first Zeek float and
+then remove the Zeek variable-access log in the altered/ copy.
 
-  MMS_READ_REPLAY=1 \
-    MMS_READ_REPLAY_PCAP="$pcap" \
-    MMS_READ_REPLAY_SURICATA="$suri_tree" \
-    MMS_READ_REPLAY_ZEEK_HOST="$host" \
-    MMS_READ_REPLAY_ZEEK_CHECKOUT="$zeek_tree" \
-    btest -c btest.cfg tests/replay-two-floats.py
+Manual dual-engine replay
 
-Use absolute paths for the pcap and both checkouts. Set
-MMS_READ_REPLAY_ZEEK_BINARY for a non-default Zeek binary. Each run creates its
-replay output in the btest working directory, checks it, and runs the negative
-controls on a copy. The same opt-in variables also work with make test.
+  Scripts/replay-mms --local PCAP NEW_OUTPUT SURICATA_CHECKOUT ZEEK_CHECKOUT [ZEEK_BINARY]
+  Scripts/replay-mms PCAP NEW_OUTPUT SURICATA_CHECKOUT SSH_HOST ZEEK_CHECKOUT [ZEEK_BINARY]
+  Scripts/check-mms-read-two-floats NEW_OUTPUT
+
+Supply absolute input and checkout paths and a fresh output path with an
+existing parent directory. The Suricata checkout supplies src/suricata and
+suricata.yaml. For a manual run, use ZEEK_PLUGIN_PATH to select the Zeek
+plugin build. The SSH form uses batch-mode SSH/SCP from the Suricata host.
+It removes the remote scratch directory after a successful copy and reports
+the directory on failure.

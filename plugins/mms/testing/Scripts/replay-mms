@@ -1,17 +1,38 @@
 #!/usr/bin/env bash
-# Run on the Suricata host. The Zeek checkout and binary are on the SSH host.
 set -euo pipefail
-if (( $# < 5 || $# > 6 )); then
-    echo "Usage: replay-mms PCAP NEW_OUTPUT SURICATA_CHECKOUT SSH_HOST ZEEK_CHECKOUT [ZEEK_BINARY]" >&2
+
+usage() {
+    cat >&2 <<'USAGE'
+Usage:
+  replay-mms --local PCAP NEW_OUTPUT SURICATA_CHECKOUT ZEEK_CHECKOUT [ZEEK_BINARY]
+  replay-mms PCAP NEW_OUTPUT SURICATA_CHECKOUT SSH_HOST ZEEK_CHECKOUT [ZEEK_BINARY]
+USAGE
     exit 2
+}
+
+local_replay=false
+if [[ ${1:-} == --local ]]; then
+    local_replay=true
+    shift
+    (( $# >= 4 && $# <= 5 )) || usage
+else
+    (( $# >= 5 && $# <= 6 )) || usage
 fi
 
 pcap=$(realpath -e -- "$1")
 out=$(realpath -m -- "$2")
 source_tree=$(realpath -e -- "$3")
-host=$4
-zeek_tree=$5
-zeek_bin=${6:-/usr/local/zeek/bin/zeek}
+shift 3
+if ! "$local_replay"; then
+    host=$1
+    shift
+fi
+zeek_tree=$1
+zeek_bin=${2:-/usr/local/zeek/bin/zeek}
+if "$local_replay"; then
+    zeek_tree=$(realpath -e -- "$zeek_tree")
+    zeek_bin=$(realpath -e -- "$zeek_bin")
+fi
 suri=$source_tree/src/suricata
 config=$source_tree/suricata.yaml
 umask 077
@@ -33,26 +54,21 @@ printf '\n' >> environment.txt
 "$suri" "${suri_args[@]}" > engine.log 2>&1 || { cat engine.log >&2; exit 1; }
 [[ -s eve.json ]] || { echo "Missing Suricata EVE: $PWD/eve.json (see engine.log)" >&2; exit 1; }
 
-ssh_cmd=(ssh -o BatchMode=yes -- "$host")
-remote=$("${ssh_cmd[@]}" 'mktemp -d /tmp/mms-replay.XXXXXXXX')
-[[ $remote =~ ^/tmp/mms-replay\.[[:alnum:]]{8}$ ]] || { echo "Unexpected remote directory: $remote" >&2; exit 1; }
-echo "Zeek working directory: $host:$remote" >&2
-scp -q -o BatchMode=yes -- "$out/input.pcap" "$host:$remote/input.pcap"
-
-# SSH passes a command string to the remote login shell. Quote each Bash argument.
-remote_cmd=$(printf '%q ' bash -s -- "$remote" "$zeek_tree" "$zeek_bin" "$(cat input.sha256)")
-rc=0
-"${ssh_cmd[@]}" "$remote_cmd" <<'ZEEK_HOST' || rc=$?
+# Use the same Zeek runner for local and SSH replays.
+run_zeek() {
+    "$@" <<'ZEEK_HOST'
 set -euo pipefail
 umask 077
 work=$1
-mkdir "$work/logs"
-cd "$work/logs"
 source_tree=$(realpath -e -- "$2")
 zeek=$(realpath -e -- "$3")
+expected_sha=$4
+log_dir=$5
 scripts=$source_tree/plugins/mms/scripts
-sha256sum < ../input.pcap > input.sha256
-[[ $(cat input.sha256) == "$4" ]] || { echo "Zeek input SHA-256 mismatch" >&2; exit 1; }
+mkdir -- "$log_dir"
+cd "$log_dir"
+sha256sum < "$work/input.pcap" > input.sha256
+[[ $(cat input.sha256) == "$expected_sha" ]] || { echo "Zeek input SHA-256 mismatch" >&2; exit 1; }
 [[ -r $scripts/__load__.zeek ]] || { echo "Missing MMS log scripts: $scripts/__load__.zeek" >&2; exit 1; }
 cat > count-pdus.zeek <<'OBSERVER'
 global replay_mms_count: count = 0;
@@ -68,7 +84,7 @@ args=(-C -r "$work/input.pcap" local "$scripts" policy/misc/loaded-scripts "$PWD
     "$zeek" -N OSS::MMS
     printf 'command='; printf '%q ' "$zeek" "${args[@]}"; printf '\n'
 } > environment.txt
-strace -f -qq -e trace=openat -o "$work/opens" "$zeek" "${args[@]}" > engine.log 2>&1 || { cat engine.log >&2; exit 1; }
+strace -f -qq -s 4096 -e trace=openat -o "$work/opens" "$zeek" "${args[@]}" > engine.log 2>&1 || { cat engine.log >&2; exit 1; }
 # Resolved native plugin paths from successful opens; loaded_scripts.log records policy files.
 sed -nE 's/.*openat\([^,]*, "([^"]*\.(hlto|so))", [^)]*\) += [0-9]+.*/\1/p' "$work/opens" |
     sort -u > loaded-libraries.txt
@@ -78,6 +94,25 @@ sed -nE 's/^ *(\/.*\/local\.zeek)$/\1/p' loaded_scripts.log |
     while IFS= read -r policy; do sha256sum -- "$policy"; done > config.sha256
 sha256sum -- "$scripts"/*.zeek >> config.sha256
 ZEEK_HOST
+}
+
+input_sha=$(cat input.sha256)
+if "$local_replay"; then
+    run_zeek bash -s -- "$out" "$zeek_tree" "$zeek_bin" "$input_sha" "$out/zeek"
+    echo "Replay saved to $out"
+    exit
+fi
+
+ssh_cmd=(ssh -o BatchMode=yes -- "$host")
+remote=$("${ssh_cmd[@]}" 'mktemp -d /tmp/mms-replay.XXXXXXXX')
+[[ $remote =~ ^/tmp/mms-replay\.[[:alnum:]]{8}$ ]] || { echo "Unexpected remote directory: $remote" >&2; exit 1; }
+echo "Zeek working directory: $host:$remote" >&2
+scp -q -o BatchMode=yes -- "$out/input.pcap" "$host:$remote/input.pcap"
+
+# SSH passes a command string to the remote login shell. Quote each Bash argument.
+remote_cmd=$(printf '%q ' bash -s -- "$remote" "$zeek_tree" "$zeek_bin" "$input_sha" "$remote/logs")
+rc=0
+run_zeek "${ssh_cmd[@]}" "$remote_cmd" || rc=$?
 
 # Keep raw diagnostics even when Zeek failed. Only delete our remote temp after a complete copy.
 scp -qr -o BatchMode=yes -- "$host:$remote/logs" "$out/zeek"
