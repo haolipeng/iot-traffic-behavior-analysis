@@ -122,24 +122,14 @@ sequenceDiagram
     participant 响应事件 as read/write/getNameList 响应事件
 
     分发->>请求事件: confirmed request，取件号 42
-    请求事件->>表: 按 invokeID 缓存原始请求
+    请求事件->>表: 按请求方向和 invokeID 缓存原始请求
     分发->>响应事件: confirmed response，取件号 42
-    响应事件->>表: 按 invokeID 取回请求
+    响应事件->>表: 查找反向发出的同号请求
     响应事件->>响应事件: 凑齐变量名/写入值/查询上下文
+    响应事件->>表: 终结该调用
 ```
 
-这些表各存一种请求，key 都是 `invokeID`，由 `pairing_state.zeek` 声明、由 `pairing.zeek` 使用：
-
-| 场景 | 表 | 是否缓存整份请求 | 触发条件 |
-| --- | --- | --- | --- |
-| Read | `mms_read_requests` | 是 | 仅当 `specificationWithResult=false` |
-| Read confirmed error | `mms_read_confirmed_error_requests` | 是 | 每个 `Read_Request` 都缓存 |
-| Write | `mms_write_requests` | 是 | 每个 `Write_Request` 都缓存 |
-| GetNameList | `mms_name_list_requests` | 是 | 每个 `GetNameList_Request` 都缓存 |
-| GetVariableAccessAttributes | `mms_get_variable_access_attributes_request` | 是 | 每个请求都缓存 |
-| GetNamedVariableListAttributes | `mms_get_named_variable_list_attributes_request` | 是 | 每个请求都缓存 |
-| FileOpen | `mms_file_open_requests` | 是 | 每个 `FileOpen_Request` 都缓存 |
-| FileClose | `mms_file_close_requests` | 是 | 每个 `FileClose_Request` 都缓存 |
+每个连接的 `mms_pending_calls` 由 `pairing_state.zeek` 声明，按请求方向和 `invokeID` 保存 Confirmed 请求。普通响应需要匹配请求服务。独立 ConfirmedError 从可信请求取得关联服务。一个请求终结后，同方向可以重用该调用号。同方向的同号请求发生重叠时，相关响应保留报文信息，关联状态记为 `ambiguous`。连接结束后清理剩余请求。
 
 `mms_file_handles` 不是 invokeID 配对表，而是文件服务的业务状态：FileOpen 建立文件句柄到文件路径的关联，FileRead/FileClose 再用句柄回填路径。
 
@@ -153,9 +143,9 @@ sequenceDiagram
 
 ```mermaid
 flowchart TB
-    RR["readRequest"] --> Cache["必要时缓存请求"]
+    RR["readRequest"] --> Cache["缓存请求"]
     RR --> VR["拆成变量请求"]
-    RS["readResponse"] --> Lookup["按 invokeID 取请求"]
+    RS["readResponse"] --> Lookup["按反向和 invokeID 取请求"]
     Lookup --> VResp["生成读结果事件"]
 ```
 

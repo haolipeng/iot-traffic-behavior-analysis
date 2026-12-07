@@ -294,7 +294,8 @@ function typeSpecification_to_string(ts: TypeSpecification, fieldName: string &d
             local comp = ts$structure$components[i];
             if(i!=0)
                 val_f+=",";
-            val_f += typeSpecification_to_string(comp$componentType, comp$componentName);
+            local name = comp?$componentName ? comp$componentName : "";
+            val_f += typeSpecification_to_string(comp$componentType, name);
         }
 
         return "{\"name\": \""+val_n+"\", \"type\": \""+val_t+"\", \"fields\": ["+val_f+"]}";

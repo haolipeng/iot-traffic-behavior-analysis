@@ -30,6 +30,7 @@ export {
         value:      string   &log &optional;
         success:    bool     &log;
         diag:       string   &log &optional;
+        pdu_seq: count &log &optional;
     };
 
     # 声明日志 event，供 zeek_init 里 Log::create_stream 的 $ev 绑定（不是 MMS 协议事件）：
@@ -59,13 +60,13 @@ event zeek_init() &priority=5
     #   $columns — 这条日志有哪些列（用上面的 NameListRecord 定义）
     #   $path     — 输出到哪个文件（mms_name_list.log）
     #   $ev       — 每次 Log::write 写日志时，Zeek 先触发哪个 event，再落盘
-    Log::create_stream(mms::LOG_NAMELIST, [$columns = NameListRecord, $ev = log_mms_name_list, $path="mms_name_list"]);
+    mms_create_detail_stream(mms::LOG_NAMELIST, [$columns = NameListRecord, $ev = log_mms_name_list, $path="mms_name_list"]);
 }
 
 # =====================================================================
 # 监听 events.zeek 的配对级事件 NameList（GetNameList 请求与响应按 invokeID 配对后）→ mms_name_list.log
 # =====================================================================
-event NameList(c: connection, direction: string, invokeID: int, request: GetNameList_Request, response: GetNameList_Response) {
+event NameList(c: connection, direction: string, invokeID: int, request: GetNameList_Request, response: GetNameList_Response, pdu_seq: count) {
     local scope: string = "";
     local value: string = "";
     local class: string = "";
@@ -135,11 +136,14 @@ event NameList(c: connection, direction: string, invokeID: int, request: GetName
         rec$value = value;
     }
 
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
+
     Log::write(LOG_NAMELIST, rec);
 }
 
 # GetNameList 失败（confirmed 错误与缓存请求配对后触发）
-event NameListError (c: connection, direction: string, invokeID: int, request: GetNameList_Request, response: Confirmed_ErrorPDU) {
+event NameListError(c: connection, direction: string, invokeID: int, request: GetNameList_Request, response: Confirmed_ErrorPDU, pdu_seq: count) {
     local scope: string = "";
     local class: string = "";
     local domain: string = "";
@@ -200,6 +204,9 @@ event NameListError (c: connection, direction: string, invokeID: int, request: G
     if(|domain| > 0) {
         rec$domain = domain;
     }
+
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
 
     Log::write(LOG_NAMELIST, rec);
 }

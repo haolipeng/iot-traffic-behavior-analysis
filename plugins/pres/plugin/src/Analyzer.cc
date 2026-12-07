@@ -3,6 +3,9 @@
 #include <vector>
 #include <iostream>
 #include <algorithm>
+#include <string_view>
+
+#include <zeek/ID.h>
 
 #include "Analyzer.h"
 #include "Plugin.h"
@@ -40,6 +43,29 @@ enum SessState {
 };
 
 constexpr const char* CONTEXT_TABLE_NAME = "iso_pres_context_identifier";
+
+namespace {
+
+bool read_field(std::string_view& bytes, unsigned char tag, std::string_view& value) {
+    if (bytes.size() < 2 || static_cast<unsigned char>(bytes.front()) != tag)
+        return false;
+
+    auto tail = bytes.substr(1);
+    if (static_cast<unsigned char>(tail.front()) == 0x80)
+        return false;
+    ber_tlv_len_t length;
+    const auto header = ber_fetch_length(tag & 0x20, tail.data(), tail.size(), &length);
+    if (header <= 0 || length < 0)
+        return false;
+    tail.remove_prefix(header);
+    if (static_cast<size_t>(length) > tail.size())
+        return false;
+    value = tail.substr(0, length);
+    bytes = tail.substr(length);
+    return true;
+}
+
+} // namespace
 
 PRES_Analyzer::PRES_Analyzer(zeek::Connection* c) : Analyzer("PRES", c) {}
 
@@ -100,8 +126,11 @@ void PRES_Analyzer::DeliverPacket(int len, const u_char* data, bool orig,
             break;
     }
 
-    if(!pdu)
+    if (!pdu) {
+        if (sess_state == DATA_TRANSFER)
+            forward_mms_diagnostic(len, data, orig);
         return;
+    }
 
     if(!user_data) {
         if(auto rec = cast_intrusive<RecordVal>(pdu)) {
@@ -227,18 +256,81 @@ void PRES_Analyzer::forward(IntrusivePtr<RecordVal> user_data, bool orig) {
         else
             continue;
 
-        // 按抽象语法名生成 Zeek 分析器名字，再交给对应的子分析器。
-        std::string analyzer_key = util::canonify_name("ISO:" + oid_text);
-        auto *analyzer = FindChild(analyzer_key.c_str());
-        if(!analyzer) {
-            analyzer = analyzer_mgr->InstantiateAnalyzer(analyzer_key.c_str(), Conn());
-            if(!analyzer)
-                continue;
-            AddChildAnalyzer(analyzer);
-        }
-
-        analyzer->NextPacket(data->Len(), data->Bytes(), orig);
+        forward_payload(oid_text, data->Len(), data->Bytes(), orig);
     }
+}
+
+void PRES_Analyzer::forward_mms_diagnostic(int len, const u_char* data, bool orig) {
+    const auto& setting = id::find("mms::log_pdu");
+    if (len <= 0 || !setting || !setting->GetVal() || !setting->GetVal()->AsBool())
+        return;
+
+    // An embedded malformed BER field can cause asn1c to reject the enclosing
+    // ANY. Forward only a bounded, single PDV on an established MMS context.
+    std::string_view bytes(reinterpret_cast<const char*>(data), len);
+    std::string_view fully_encoded, pdv, context, payload;
+    if (!read_field(bytes, 0x61, fully_encoded) || !bytes.empty() ||
+        !read_field(fully_encoded, 0x30, pdv) || !fully_encoded.empty())
+        return;
+
+    if (!pdv.empty() && pdv.front() == 0x06) {
+        std::string_view transfer_syntax;
+        if (!read_field(pdv, 0x06, transfer_syntax) || transfer_syntax != "\x51\x01")
+            return;
+    }
+    if (!read_field(pdv, 0x02, context) || context.empty() || context.size() > 4 ||
+        static_cast<unsigned char>(context.front()) >= 128 ||
+        !read_field(pdv, 0xa0, payload) || !pdv.empty())
+        return;
+
+    if (payload.empty())
+        return;
+    auto pdu = payload;
+    const auto tag = static_cast<unsigned char>(payload.front());
+    std::string_view body, invoke, service;
+    if ((tag != 0xa0 && tag != 0xa1) || !read_field(pdu, tag, body) ||
+        !pdu.empty() || !read_field(body, 0x02, invoke))
+        return;
+    if (tag == 0xa1) {
+        if (!read_field(body, 0xa1, service))
+            return; // GetNameList response diagnostics.
+    }
+    else {
+        // Only forward the observed constructed forms of FileRead and
+        // FileClose session-ID requests on a known MMS context.
+        if (body.size() < 3 || static_cast<unsigned char>(body[0]) != 0xbf)
+            return;
+        const auto number = static_cast<unsigned char>(body[1]);
+        body.remove_prefix(1);
+        if ((number != 73 && number != 74) || !read_field(body, number, service) ||
+            !body.empty() || service.empty() || service.size() > 5 ||
+            static_cast<unsigned char>(service.front()) >= 128 ||
+            (service.size() == 5 && service.front() != 0))
+            return;
+    }
+
+    int64_t context_id = 0;
+    for (unsigned char byte : context)
+        context_id = (context_id << 8) | byte;
+    const auto contexts = ConnVal()->GetField(CONTEXT_TABLE_NAME);
+    if (!contexts || contexts->GetType()->Tag() != TYPE_TABLE)
+        return;
+    const auto oid = contexts->AsTableVal()->Find(make_intrusive<IntVal>(context_id));
+    if (oid && oid->AsStringVal()->ToStdString() == MMS_ABSTRACT_SYNTAX)
+        forward_payload(MMS_ABSTRACT_SYNTAX, payload.size(),
+                        reinterpret_cast<const u_char*>(payload.data()), orig);
+}
+
+void PRES_Analyzer::forward_payload(const std::string& oid, int len, const u_char* data, bool orig) {
+    const auto analyzer_key = util::canonify_name("ISO:" + oid);
+    auto* analyzer = FindChild(analyzer_key.c_str());
+    if (!analyzer) {
+        analyzer = analyzer_mgr->InstantiateAnalyzer(analyzer_key.c_str(), Conn());
+        if (!analyzer)
+            return;
+        AddChildAnalyzer(analyzer);
+    }
+    analyzer->NextPacket(len, data, orig);
 }
 
 template <typename CTYPE, typename DESCTYPE>

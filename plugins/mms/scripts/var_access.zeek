@@ -26,6 +26,7 @@ export {
         success:   bool     &log;
         diag:      string   &log &optional;
         invoke_id: int      &log &optional;
+        pdu_seq: count &log &optional;
     };
 
     # 变量列表一项一条记录 → mms_varlist_access.log
@@ -44,6 +45,7 @@ export {
         success:   bool     &log;
         diag:      string   &log &optional;
         invoke_id: int      &log &optional;
+        pdu_seq: count &log &optional;
     };
 
     # 声明两条日志 event，供 zeek_init 里 Log::create_stream 的 $ev 绑定（不是 MMS 协议事件）：
@@ -111,6 +113,63 @@ function data_access_error_code(error: DataAccessError): string {
     return "unknown_error";
 }
 
+type DataTreeBudget: record {
+    remaining: count &default=4096;
+    truncated: count &default=0;
+};
+
+function read_data_node(data: Data, budget: DataTreeBudget, depth: count): string {
+    --budget$remaining;
+    if (data?$array || data?$structure) {
+        local children = data?$array ? data$array : data$structure;
+        local fields: vector of string;
+        local truncated_before = budget$truncated;
+        # Suricata enters the root Read and Write Data elements at BER depth 4.
+        if (depth > 12)
+            ++budget$truncated;
+        else {
+            for (i in children) {
+                if (budget$remaining == 0) {
+                    ++budget$truncated;
+                    break;
+                }
+                fields[|fields|] = read_data_node(children[i], budget, depth + 1);
+            }
+        }
+        local kind = data?$array ? "array" : "structure";
+        local key = data?$array ? "values" : "fields";
+        return fmt("{\"type\":\"%s\",\"truncated\":%s,\"%s\":[%s]}", kind,
+                   budget$truncated > truncated_before ? "true" : "false", key,
+                   join_string_vec(fields, ","));
+    }
+    # Zeek exposes tag 15 as a dotted OID. Suricata retains it as an unknown
+    # Data tag. Preserve the decoded arcs for comparison.
+    if (data?$objId)
+        return fmt("{\"type\":\"unknown\",\"tag\":15,\"oid\":%s}", to_json(data$objId));
+    if (data?$booleanArray)
+        return fmt("{\"type\":\"boolean_array\",\"value\":\"0x%s\"}",
+                   string_to_ascii_hex(data$booleanArray));
+    return data_to_string(data);
+}
+
+function bounded_data_to_string(data: Data): string {
+    local budget: DataTreeBudget;
+    return read_data_node(data, budget, 0);
+}
+
+function write_data_to_string(data: Data): string {
+    return log_pdu ? bounded_data_to_string(data) : data_to_string(data);
+}
+
+function create_variable_stream(id: Log::ID, stream: Log::Stream) {
+    if (log_pdu) {
+        # Allow a bounded Read Data tree to pass through the logger intact.
+        stream$max_field_string_bytes = 1048576;
+        stream$max_total_string_bytes = 2097152;
+    }
+    mms_create_detail_stream(id, stream);
+}
+
 event zeek_init() &priority=5
 {
     # Log::create_stream 注册一条日志流，三个参数含义如下：
@@ -118,15 +177,15 @@ event zeek_init() &priority=5
     #   $path     — 输出到哪个文件（如 mms_var_access.log）
     #   $ev       — 每次 Log::write 写日志时，Zeek 先触发哪个 event事件，再落盘
     # 单变量 → mms_var_access.log
-    Log::create_stream(mms::LOG_VAR_ACCESS, [$columns = VariableAccess, $ev = log_mms_var_access, $path="mms_var_access"]);
+    create_variable_stream(mms::LOG_VAR_ACCESS, [$columns = VariableAccess, $ev = log_mms_var_access, $path="mms_var_access"]);
     # 变量列表 → mms_varlist_access.log
-    Log::create_stream(mms::LOG_VARLIST_ACCESS, [$columns = VariableListAccess, $ev = log_mms_varlist_access, $path="mms_varlist_access"]);
+    create_variable_stream(mms::LOG_VARLIST_ACCESS, [$columns = VariableListAccess, $ev = log_mms_varlist_access, $path="mms_varlist_access"]);
 }
 
 # =====================================================================
 # 单变量：Confirmed 读/写响应（成功/失败）→ mms_var_access.log
 # =====================================================================
-event VariableReadRequest(c: connection, direction: string, invokeID: int, name: ObjectName) {
+event VariableReadRequest(c: connection, direction: string, invokeID: int, name: ObjectName, pdu_seq: count) {
 
     if(!log_var_access) return;
 
@@ -146,10 +205,13 @@ event VariableReadRequest(c: connection, direction: string, invokeID: int, name:
     ];
     rec = add_object_path_fields(rec, name);
 
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
+
     Log::write(LOG_VAR_ACCESS, rec);
 }
 
-event VariableReadResponse(c: connection, direction: string, invokeID: int, name: ObjectName, data: Data) {
+event VariableReadResponse(c: connection, direction: string, invokeID: int, name: ObjectName, data: Data, pdu_seq: count) {
 
     if(!log_var_access) return;
 
@@ -164,16 +226,19 @@ event VariableReadResponse(c: connection, direction: string, invokeID: int, name
         $result=common_fields$result,
         $error_code=common_fields$error_code,
         $is_high_risk_operation=mms_is_high_risk_operation("read"),
-        $value=data_to_string(data),
+        $value=log_pdu ? bounded_data_to_string(data) : data_to_string(data),
         $success=common_fields$success,
         $invoke_id=common_fields$invoke_id
     ];
     rec = add_object_path_fields(rec, name);
 
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
+
     Log::write(LOG_VAR_ACCESS, rec);
 }
 
-event VariableWriteRequest(c: connection, direction: string, invokeID: int, name: ObjectName, data: Data) {
+event VariableWriteRequest(c: connection, direction: string, invokeID: int, name: ObjectName, data: Data, pdu_seq: count) {
 
     if(!log_var_access) return;
 
@@ -188,16 +253,19 @@ event VariableWriteRequest(c: connection, direction: string, invokeID: int, name
         $result=common_fields$result,
         $error_code=common_fields$error_code,
         $is_high_risk_operation=mms_is_high_risk_operation("write_request"),
-        $value=data_to_string(data),
+        $value=write_data_to_string(data),
         $success=common_fields$success,
         $invoke_id=common_fields$invoke_id
     ];
     rec = add_object_path_fields(rec, name);
 
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
+
     Log::write(LOG_VAR_ACCESS, rec);
 }
 
-event VariableWriteResponse(c: connection, direction: string, invokeID: int, name: ObjectName, data: Data) {
+event VariableWriteResponse(c: connection, direction: string, invokeID: int, name: ObjectName, data: Data, pdu_seq: count) {
 
     if(!log_var_access) return;
 
@@ -212,16 +280,19 @@ event VariableWriteResponse(c: connection, direction: string, invokeID: int, nam
         $result=common_fields$result,
         $error_code=common_fields$error_code,
         $is_high_risk_operation=mms_is_high_risk_operation("write"),
-        $value=data_to_string(data),
+        $value=write_data_to_string(data),
         $success=common_fields$success,
         $invoke_id=common_fields$invoke_id
     ];
     rec = add_object_path_fields(rec, name);
 
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
+
     Log::write(LOG_VAR_ACCESS, rec);
 }
 
-event VariableReadResponseError(c: connection, direction: string, invokeID: int, name: ObjectName, error: DataAccessError) {
+event VariableReadResponseError(c: connection, direction: string, invokeID: int, name: ObjectName, error: DataAccessError, pdu_seq: count) {
 
     if(!log_var_access) return;
 
@@ -248,10 +319,13 @@ event VariableReadResponseError(c: connection, direction: string, invokeID: int,
     ];
     rec = add_object_path_fields(rec, name);
 
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
+
     Log::write(LOG_VAR_ACCESS, rec);
 }
 
-event VariableReadConfirmedError(c: connection, direction: string, invokeID: int, name: ObjectName, response: Confirmed_ErrorPDU) {
+event VariableReadConfirmedError(c: connection, direction: string, invokeID: int, name: ObjectName, response: Confirmed_ErrorPDU, pdu_seq: count) {
 
     if(!log_var_access) return;
 
@@ -278,10 +352,13 @@ event VariableReadConfirmedError(c: connection, direction: string, invokeID: int
     ];
     rec = add_object_path_fields(rec, name);
 
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
+
     Log::write(LOG_VAR_ACCESS, rec);
 }
 
-event VariableWriteResponseError(c: connection, direction: string, invokeID: int, name: ObjectName, data: Data, error: DataAccessError) {
+event VariableWriteResponseError(c: connection, direction: string, invokeID: int, name: ObjectName, data: Data, error: DataAccessError, pdu_seq: count) {
 
     if(!log_var_access) return;
 
@@ -302,17 +379,20 @@ event VariableWriteResponseError(c: connection, direction: string, invokeID: int
         $result=common_fields$result,
         $error_code=common_fields$error_code,
         $is_high_risk_operation=mms_is_high_risk_operation("write"),
-        $value=data_to_string(data),
+        $value=write_data_to_string(data),
         $success=common_fields$success,
         $diag=common_fields$diag,
         $invoke_id=common_fields$invoke_id
     ];
     rec = add_object_path_fields(rec, name);
 
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
+
     Log::write(LOG_VAR_ACCESS, rec);
 }
 
-event VariableWriteConfirmedError(c: connection, direction: string, invokeID: int, name: ObjectName, data: Data, response: Confirmed_ErrorPDU) {
+event VariableWriteConfirmedError(c: connection, direction: string, invokeID: int, name: ObjectName, data: Data, response: Confirmed_ErrorPDU, pdu_seq: count) {
 
     if(!log_var_access) return;
 
@@ -333,12 +413,15 @@ event VariableWriteConfirmedError(c: connection, direction: string, invokeID: in
         $result=common_fields$result,
         $error_code=common_fields$error_code,
         $is_high_risk_operation=mms_is_high_risk_operation("write"),
-        $value=data_to_string(data),
+        $value=write_data_to_string(data),
         $success=common_fields$success,
         $diag=common_fields$diag,
         $invoke_id=common_fields$invoke_id
     ];
     rec = add_object_path_fields(rec, name);
+
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
 
     Log::write(LOG_VAR_ACCESS, rec);
 }
@@ -347,7 +430,7 @@ event VariableWriteConfirmedError(c: connection, direction: string, invokeID: in
 # =====================================================================
 # 变量列表：Confirmed 读/写响应（成功 / 失败）→ mms_varlist_access.log
 # =====================================================================
-event VariableListReadRequest(c: connection, direction: string, invokeID: int, listname: ObjectName) {
+event VariableListReadRequest(c: connection, direction: string, invokeID: int, listname: ObjectName, pdu_seq: count) {
 
     if(!log_var_access) return;
 
@@ -368,10 +451,13 @@ event VariableListReadRequest(c: connection, direction: string, invokeID: int, l
     ];
     rec = add_varlist_object_path_fields(rec, listname);
 
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
+
     Log::write(LOG_VARLIST_ACCESS, rec);
 }
 
-event VariableListReadResponse(c: connection, direction: string, invokeID: int, listname: ObjectName, listindex: count, data: Data) {
+event VariableListReadResponse(c: connection, direction: string, invokeID: int, listname: ObjectName, listindex: count, data: Data, pdu_seq: count) {
 
     if(!log_var_access) return;
 
@@ -387,16 +473,19 @@ event VariableListReadResponse(c: connection, direction: string, invokeID: int, 
         $error_code=common_fields$error_code,
         $is_high_risk_operation=mms_is_high_risk_operation("read"),
         $listindex=listindex,
-        $value=data_to_string(data),
+        $value=log_pdu ? bounded_data_to_string(data) : data_to_string(data),
         $success=common_fields$success,
         $invoke_id=common_fields$invoke_id
     ];
     rec = add_varlist_object_path_fields(rec, listname);
 
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
+
     Log::write(LOG_VARLIST_ACCESS, rec);
 }
 
-event VariableListReadResponseError(c: connection, direction: string, invokeID: int, listname: ObjectName, listindex: count, error: DataAccessError) {
+event VariableListReadResponseError(c: connection, direction: string, invokeID: int, listname: ObjectName, listindex: count, error: DataAccessError, pdu_seq: count) {
 
     if(!log_var_access) return;
 
@@ -424,10 +513,13 @@ event VariableListReadResponseError(c: connection, direction: string, invokeID: 
     ];
     rec = add_varlist_object_path_fields(rec, listname);
 
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
+
     Log::write(LOG_VARLIST_ACCESS, rec);
 }
 
-event VariableListReadConfirmedError(c: connection, direction: string, invokeID: int, listname: ObjectName, listindex: count, response: Confirmed_ErrorPDU) {
+event VariableListReadConfirmedError(c: connection, direction: string, invokeID: int, listname: ObjectName, listindex: count, response: Confirmed_ErrorPDU, pdu_seq: count) {
 
     if(!log_var_access) return;
 
@@ -455,10 +547,13 @@ event VariableListReadConfirmedError(c: connection, direction: string, invokeID:
     ];
     rec = add_varlist_object_path_fields(rec, listname);
 
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
+
     Log::write(LOG_VARLIST_ACCESS, rec);
 }
 
-event VariableListWriteRequest(c: connection, direction: string, invokeID: int, listname: ObjectName, data: Data) {
+event VariableListWriteRequest(c: connection, direction: string, invokeID: int, listname: ObjectName, data: Data, pdu_seq: count, listindex: count) {
     if(!log_var_access) return;
 
     local common_fields = mms_log_common_fields(c, direction, invokeID, mms_result_fields());
@@ -472,17 +567,20 @@ event VariableListWriteRequest(c: connection, direction: string, invokeID: int, 
         $result=common_fields$result,
         $error_code=common_fields$error_code,
         $is_high_risk_operation=mms_is_high_risk_operation("write_request"),
-        $listindex=0,
-        $value=data_to_string(data),
+        $listindex=listindex,
+        $value=write_data_to_string(data),
         $success=common_fields$success,
         $invoke_id=common_fields$invoke_id
     ];
     rec = add_varlist_object_path_fields(rec, listname);
 
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
+
     Log::write(LOG_VARLIST_ACCESS, rec);
 }
 
-event VariableListWriteResponse(c: connection, direction: string, invokeID: int, listname: ObjectName, listindex: count, data: Data) {
+event VariableListWriteResponse(c: connection, direction: string, invokeID: int, listname: ObjectName, listindex: count, data: Data, pdu_seq: count) {
 
     if(!log_var_access) return;
 
@@ -498,16 +596,19 @@ event VariableListWriteResponse(c: connection, direction: string, invokeID: int,
         $error_code=common_fields$error_code,
         $is_high_risk_operation=mms_is_high_risk_operation("write"),
         $listindex=listindex,
-        $value=data_to_string(data),
+        $value=write_data_to_string(data),
         $success=common_fields$success,
         $invoke_id=common_fields$invoke_id
     ];
     rec = add_varlist_object_path_fields(rec, listname);
 
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
+
     Log::write(LOG_VARLIST_ACCESS, rec);
 }
 
-event VariableListWriteResponseError(c: connection, direction: string, invokeID: int, listname: ObjectName, listindex: count, data: Data, error: DataAccessError) {
+event VariableListWriteResponseError(c: connection, direction: string, invokeID: int, listname: ObjectName, listindex: count, data: Data, error: DataAccessError, pdu_seq: count) {
 
     if(!log_var_access) return;
 
@@ -529,17 +630,20 @@ event VariableListWriteResponseError(c: connection, direction: string, invokeID:
         $error_code=common_fields$error_code,
         $is_high_risk_operation=mms_is_high_risk_operation("write"),
         $listindex=listindex,
-        $value=data_to_string(data),
+        $value=write_data_to_string(data),
         $success=common_fields$success,
         $diag=common_fields$diag,
         $invoke_id=common_fields$invoke_id
     ];
     rec = add_varlist_object_path_fields(rec, listname);
 
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
+
     Log::write(LOG_VARLIST_ACCESS, rec);
 }
 
-event VariableListWriteConfirmedError(c: connection, direction: string, invokeID: int, listname: ObjectName, listindex: count, data: Data, response: Confirmed_ErrorPDU) {
+event VariableListWriteConfirmedError(c: connection, direction: string, invokeID: int, listname: ObjectName, listindex: count, data: Data, response: Confirmed_ErrorPDU, pdu_seq: count) {
 
     if(!log_var_access) return;
 
@@ -561,12 +665,15 @@ event VariableListWriteConfirmedError(c: connection, direction: string, invokeID
         $error_code=common_fields$error_code,
         $is_high_risk_operation=mms_is_high_risk_operation("write"),
         $listindex=listindex,
-        $value=data_to_string(data),
+        $value=write_data_to_string(data),
         $success=common_fields$success,
         $diag=common_fields$diag,
         $invoke_id=common_fields$invoke_id
     ];
     rec = add_varlist_object_path_fields(rec, listname);
+
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
 
     Log::write(LOG_VARLIST_ACCESS, rec);
 }
@@ -577,7 +684,7 @@ event VariableListWriteConfirmedError(c: connection, direction: string, invokeID
 # =====================================================================
 # InformationReport 属于 Unconfirmed MMS 流量，协议层没有 invoke ID。
 # 因此这些日志记录刻意不设置 invoke_id，用空值表达该协议事实。
-event VariableReport(c: connection, direction: string, name: ObjectName, data: Data) {
+event VariableReport(c: connection, direction: string, name: ObjectName, data: Data, pdu_seq: count) {
 
     if(!log_var_access) return;
 
@@ -596,10 +703,13 @@ event VariableReport(c: connection, direction: string, name: ObjectName, data: D
     ];
     rec = add_object_path_fields(rec, name);
 
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
+
     Log::write(LOG_VAR_ACCESS, rec);
 }
 
-event VariableReportError(c: connection, direction: string, name: ObjectName, error: DataAccessError) {
+event VariableReportError(c: connection, direction: string, name: ObjectName, error: DataAccessError, pdu_seq: count) {
 
     if(!log_var_access) return;
 
@@ -618,10 +728,13 @@ event VariableReportError(c: connection, direction: string, name: ObjectName, er
     ];
     rec = add_object_path_fields(rec, name);
 
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
+
     Log::write(LOG_VAR_ACCESS, rec);
 }
 
-event VariableListReport(c: connection, direction: string, listname: ObjectName, listindex: count, data: Data) {
+event VariableListReport(c: connection, direction: string, listname: ObjectName, listindex: count, data: Data, pdu_seq: count) {
     if(!log_var_access) return;
 
     local rec: VariableListAccess = [
@@ -639,11 +752,14 @@ event VariableListReport(c: connection, direction: string, listname: ObjectName,
         $success=T
     ];
     rec = add_varlist_object_path_fields(rec, listname);
+
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
 
     Log::write(LOG_VARLIST_ACCESS, rec);
 }
 
-event VariableListReportError(c: connection, direction: string, listname: ObjectName, listindex: count, error: DataAccessError) {
+event VariableListReportError(c: connection, direction: string, listname: ObjectName, listindex: count, error: DataAccessError, pdu_seq: count) {
     if(!log_var_access) return;
 
     local rec: VariableListAccess = [
@@ -661,6 +777,9 @@ event VariableListReportError(c: connection, direction: string, listname: Object
         $diag=remove_ns(cat(error))
     ];
     rec = add_varlist_object_path_fields(rec, listname);
+
+    if (pdu_seq > 0)
+        rec$pdu_seq = pdu_seq;
 
     Log::write(LOG_VARLIST_ACCESS, rec);
 }
