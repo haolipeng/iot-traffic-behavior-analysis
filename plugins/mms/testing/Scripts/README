@@ -43,6 +43,19 @@ For read_response_two_floats.pcap, verify the archived capture and its fields:
   python3 tests/replay-two-floats.py "$PWD/read-run-1"
 
 Repeat into a second fresh directory and check both. The checker prints the
-ordered objects and decoded float values. To include this case and its
-negative controls in btest, set MMS_READ_REPLAY to an absolute replay output
-directory on the btest host before running make test.
+ordered objects and decoded float values.
+
+From this testing directory on the Suricata host, enable the btest smoke case
+with the input and checkout paths used for replay:
+
+  MMS_READ_REPLAY=1 \
+    MMS_READ_REPLAY_PCAP="$pcap" \
+    MMS_READ_REPLAY_SURICATA="$suri_tree" \
+    MMS_READ_REPLAY_ZEEK_HOST="$host" \
+    MMS_READ_REPLAY_ZEEK_CHECKOUT="$zeek_tree" \
+    btest -c btest.cfg tests/replay-two-floats.py
+
+Use absolute paths for the pcap and both checkouts. Set
+MMS_READ_REPLAY_ZEEK_BINARY for a non-default Zeek binary. Each run creates its
+replay output in the btest working directory, checks it, and runs the negative
+controls on a copy. The same opt-in variables also work with make test.

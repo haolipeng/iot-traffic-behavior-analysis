@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Check the dual replay output for the archived two-float Read capture."""
 # @TEST-REQUIRES: test -n "$MMS_READ_REPLAY"
-# @TEST-EXEC: python3 %INPUT "$MMS_READ_REPLAY"
-# @TEST-EXEC: mkdir altered && cp -r "$MMS_READ_REPLAY/." altered/
+# @TEST-EXEC: replay-mms "${MMS_READ_REPLAY_PCAP:?}" "$PWD/replay" "${MMS_READ_REPLAY_SURICATA:?}" "${MMS_READ_REPLAY_ZEEK_HOST:?}" "${MMS_READ_REPLAY_ZEEK_CHECKOUT:?}" "${MMS_READ_REPLAY_ZEEK_BINARY:-}"
+# @TEST-EXEC: python3 %INPUT replay
+# @TEST-EXEC: cp -r replay altered
 # @TEST-EXEC: sed -i 's/0x08449a5000/0x08449a5001/g' altered/zeek/mms_var_access.log
 # @TEST-EXEC-FAIL: python3 %INPUT altered 2> value.err
 # @TEST-EXEC: grep -F 'Zeek response value' value.err
