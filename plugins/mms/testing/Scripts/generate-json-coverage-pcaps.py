@@ -48,6 +48,12 @@ read_results = context(1, generalized_time + value, constructed=True)
 read_response = confirmed(True, context(4, read_results, constructed=True))
 emit("read_generalized_time", 4, ((1, read_response),))
 
+real = context(8, b"\x80\x01\x01")
+nested_empty_real = context(2, context(8), constructed=True)
+read_results = context(1, real + value + nested_empty_real, constructed=True)
+read_response = confirmed(True, context(4, read_results, constructed=True))
+emit("read_real", 4, ((1, read_response),))
+
 member = ber(0x30, context(0, context(0, b"member"), constructed=True))
 members = context(1, member * 257, constructed=True)
 attributes = confirmed(True, context(12, context(0, b"\xff") + members, constructed=True))

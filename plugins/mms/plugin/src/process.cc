@@ -5234,6 +5234,12 @@ IntrusivePtr<Val> process_Data(const Data_t *src) {
       container->AssignField("visible_string", res);
     }
 
+    if (src->present == Data_PR_real) {
+      const auto& value = src->choice.real;
+      container->AssignField("real_bytes", make_intrusive<StringVal>(
+          value.size, reinterpret_cast<const char*>(value.buf)));
+    }
+
     if (src->present == Data_PR_generalized_time) {
       const auto& value = src->choice.generalized_time;
       container->AssignField("generalized_time_bytes", make_intrusive<StringVal>(

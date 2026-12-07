@@ -243,6 +243,15 @@ static asn_TYPE_member_t asn_MBR_Data_1[] = {
 		0,
 		"generalized-time"
 		},
+	{ ATF_NOFLAGS, 0, offsetof(struct Data, choice.real),
+		(ASN_TAG_CLASS_CONTEXT | (8 << 2)),
+		-1,	/* IMPLICIT tag at current level */
+		&asn_DEF_OCTET_STRING,
+		0,	/* Defer constraints checking to the member type */
+		0,	/* PER is not compiled, use -gen-PER */
+		0,
+		"real"
+		},
 };
 static const asn_TYPE_tag2member_t asn_MAP_Data_tag2el_1[] = {
     { (ASN_TAG_CLASS_CONTEXT | (1 << 2)), 0, 0, 0 }, /* array */
@@ -252,6 +261,7 @@ static const asn_TYPE_tag2member_t asn_MAP_Data_tag2el_1[] = {
     { (ASN_TAG_CLASS_CONTEXT | (5 << 2)), 4, 0, 0 }, /* integer */
     { (ASN_TAG_CLASS_CONTEXT | (6 << 2)), 5, 0, 0 }, /* unsigned */
     { (ASN_TAG_CLASS_CONTEXT | (7 << 2)), 6, 0, 0 }, /* floating-point */
+    { (ASN_TAG_CLASS_CONTEXT | (8 << 2)), 16, 0, 0 }, /* real */
     { (ASN_TAG_CLASS_CONTEXT | (9 << 2)), 7, 0, 0 }, /* octet-string */
     { (ASN_TAG_CLASS_CONTEXT | (10 << 2)), 8, 0, 0 }, /* visible-string */
     { (ASN_TAG_CLASS_CONTEXT | (11 << 2)), 15, 0, 0 }, /* generalized-time */
@@ -268,7 +278,7 @@ static asn_CHOICE_specifics_t asn_SPC_Data_specs_1 = {
 	offsetof(struct Data, present),
 	sizeof(((struct Data *)0)->present),
 	asn_MAP_Data_tag2el_1,
-	16,	/* Count of tags in the map */
+	17,	/* Count of tags in the map */
 	0,
 	13	/* Extensions start */
 };
@@ -290,7 +300,7 @@ asn_TYPE_descriptor_t asn_DEF_Data = {
 	0,	/* No tags (count) */
 	0,	/* No PER visible constraints */
 	asn_MBR_Data_1,
-	16,	/* Elements count */
+	17,	/* Elements count */
 	&asn_SPC_Data_specs_1	/* Additional specs */
 };
 

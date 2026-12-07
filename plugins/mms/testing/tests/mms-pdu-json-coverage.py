@@ -37,6 +37,18 @@ assert row["actual"]["results"] == [
     {"success": True, "data": {"type": "boolean", "value": True}},
 ], row
 
+row, = compare(directory / "mms-expect-service-read-real", {"read"})
+assert row["pdu_type"] == "confirmed_response" and row["status"] == "match", row
+assert row["actual"]["result_count"] == 3, row
+assert row["actual"]["results"] == [
+    {"success": True, "data": {"type": "unknown", "tag": 8, "value_hex": "800101"}},
+    {"success": True, "data": {"type": "boolean", "value": True}},
+    {"success": True, "data": {
+        "type": "structure", "truncated": False,
+        "children": [{"index": 0, "type": "unknown", "tag": 8, "value_hex": ""}],
+    }},
+], row
+
 rows = list(compare(directory / "mms-expect-service-obtain-source-server", {"obtain_file"}))
 request, response = rows
 assert request["status"] == "match" and response["status"] == "match"

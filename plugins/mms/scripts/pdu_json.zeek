@@ -192,6 +192,8 @@ function eve_data(data: Data, budget: DataTreeBudget, depth: count): EveData {
         return eve_bit_data("bit-string", data$bit_string, data$bit_unused);
     if (data?$booleanArray && data?$bit_unused)
         return eve_bit_data("boolean-array", data$booleanArray, data$bit_unused);
+    if (data?$real_bytes)
+        return [$_type="unknown", $tag=8, $value_hex=string_to_ascii_hex(data$real_bytes)];
     if (data?$generalized_time_bytes)
         return [$_type="unknown", $tag=11, $value_hex=string_to_ascii_hex(data$generalized_time_bytes)];
     if (data?$object_id_bytes)
