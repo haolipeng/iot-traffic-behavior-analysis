@@ -3,6 +3,10 @@
 
 module mms;
 
+# EVE counts the enclosing MMS and Write BER levels before AlternateAccess.
+const write_alternate_access_start_depth: count = 6;
+const alternate_access_max_ber_depth: count = 16;
+
 type WriteProjection: record {
     items: string;
     variable_list: string &optional;
@@ -55,6 +59,12 @@ function add_unknown_access(projection: AlternateProjection) {
 global collect_alternate: function(access: AlternateAccess, projection: AlternateProjection, depth: count);
 
 function collect_selection(selection: AlternateAccessSelection, projection: AlternateProjection, depth: count) {
+    if (depth > alternate_access_max_ber_depth ||
+        (depth == alternate_access_max_ber_depth && selection?$selectAlternateAccess)) {
+        projection$truncated = T;
+        return;
+    }
+
     if (selection?$selectAlternateAccess) {
         local nested = selection$selectAlternateAccess;
         local step = nested$accessSelection;
@@ -69,7 +79,8 @@ function collect_selection(selection: AlternateAccessSelection, projection: Alte
         else
             add_unknown_access(projection);
 
-        collect_alternate(nested$alternateAccess, projection, depth + 1);
+        # The recursive choice and nested AlternateAccess sequence each add a BER level.
+        collect_alternate(nested$alternateAccess, projection, depth + 2);
     } else if (selection?$selectAccess) {
         local direct = selection$selectAccess;
         if (direct?$component)
@@ -87,8 +98,13 @@ function collect_selection(selection: AlternateAccessSelection, projection: Alte
 }
 
 function collect_alternate(access: AlternateAccess, projection: AlternateProjection, depth: count) {
+    if (depth > alternate_access_max_ber_depth) {
+        projection$truncated = T;
+        return;
+    }
+
     for (i in access) {
-        if (|projection$steps| >= write_item_limit || depth > 16) {
+        if (|projection$steps| >= write_item_limit) {
             projection$truncated = T;
             return;
         }
@@ -159,7 +175,7 @@ function project_write_request(request: Write_Request): WriteProjection {
             }
             if (entry?$alternateAccess) {
                 local alternates: AlternateProjection = [$steps=vector()];
-                collect_alternate(entry$alternateAccess, alternates, 6);
+                collect_alternate(entry$alternateAccess, alternates, write_alternate_access_start_depth);
                 fields[|fields|] = "\"alternate_access\":" + to_json(alternates$steps);
                 if (alternates$truncated)
                     fields[|fields|] = "\"alternate_access_truncated\":true";
@@ -279,7 +295,7 @@ function eve_write_item(request: Write_Request, idx: count, variables: count, va
             name = entry$variableSpecification$name;
         if (entry?$alternateAccess) {
             local alt: AlternateProjection = [$steps=vector()];
-            collect_alternate(entry$alternateAccess, alt, 6);
+            collect_alternate(entry$alternateAccess, alt, write_alternate_access_start_depth);
             item$alternate_access = alt$steps;
             if (alt$truncated)
                 item$alternate_access_truncated = T;
