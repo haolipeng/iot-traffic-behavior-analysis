@@ -68,6 +68,7 @@ export {
         address: Address &optional;
         source_type_limit: string &optional;
         variable_count: count &optional;
+        variable_list_present: bool &optional;
         variable_list_truncated: bool &optional;
         variable_list_truncation_reason: string &optional;
         file_name: string &optional;
@@ -247,12 +248,14 @@ function eve_attribute_fields(meta: ServiceMetadata, rec: PDURecord) {
         rec$object_name = eve_object_name(meta$varlist_observed_request);
     else if (meta?$varlist_deletable_without_members) {
         rec$mms_deletable = meta$varlist_deletable_without_members;
+        rec$variable_list_present = F;
         rec$variable_list_truncated = F;
     }
     else if (meta?$varlist_response) {
         local resp = meta$varlist_response;
         local names: vector of EveObjectName;
         rec$mms_deletable = resp$mmsDeletable;
+        rec$variable_list_present = T;
         rec$variable_list_truncated = F;
         for (i in resp$listOfVariable) {
             local spec = resp$listOfVariable[i]$variableSpecification;
@@ -265,10 +268,8 @@ function eve_attribute_fields(meta: ServiceMetadata, rec: PDURecord) {
             }
             names[|names|] = eve_object_name(spec$name);
         }
-        if (|names| > 0) {
-            rec$variable_count = |names|;
-            rec$variables = names;
-        }
+        rec$variable_count = |names|;
+        rec$variables = names;
     }
 }
 

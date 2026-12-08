@@ -120,4 +120,4 @@ GetNameList 的 `name_list_request` 记录对象类、范围、域和适用的�
 
 开启逐 PDU 日志时，`mms_varlist_attributes.log` 通过 `pdu_seq` 关联 GetNamedVariableListAttributes 的请求与响应。`object_name` 保存请求列表对象，可信的调用关联将该对象带入响应行。`mms_deletable` 保存删除标记。`variables` 按线序保留命名成员及重复项，`variable_count` 表示留存数，最多 256 项。遇到第 257 个有效命名成员时记录 `variable_list_truncated=true` 和 `variable_list_truncation_reason=variable_limit`。
 
-`variable_list_present` 区分空列表和缺少列表。显式空列表记录 `variables=[]`、`variable_count=0`。缺少列表时保留响应与删除标记，两个成员字段留空，并记录 `parse_status=partial`。分段成员由 COTP 重组后交给 MMS。当采集缺少分段时，TCP 缺口可通过 `conn.log` 的 `missed_bytes` 查询，后续表示层解析错误通过 `mms_parse_status.log` 查询。
+新版 `mms_pdu.log` JSON 和业务日志 `mms_varlist_attributes.log` 都用 `variable_list_present` 区分空列表和缺少列表。显式空列表记录 `variable_list_present=true`、`variables=[]` 和 `variable_count=0`。缺少列表时保留响应与删除标记，并记录 `variable_list_present=false`。两个成员字段在 JSON 中省略，在业务日志中留空。业务日志同时记录 `parse_status=partial`。分段成员由 COTP 重组后交给 MMS。当采集缺少分段时，TCP 缺口可通过 `conn.log` 的 `missed_bytes` 查询，后续表示层解析错误通过 `mms_parse_status.log` 查询。

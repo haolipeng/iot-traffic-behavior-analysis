@@ -459,10 +459,22 @@ def compare_var_attributes(record, pdu, rows, metadata):
                 projection="var_attributes", expected=expected, actual=actual, differences=differences)
 
 
+def archived_varlist_fields(expected, actual):
+    # Earlier EVE omitted the presence flag and both fields for an empty list.
+    if "variable_list_present" in expected:
+        return set()
+    additional = {"variable_list_present"}
+    if (actual.get("variable_list_present") is True and actual.get("variables") == []
+            and actual.get("variable_count") == 0
+            and "variables" not in expected and "variable_count" not in expected):
+        additional.update(("variables", "variable_count"))
+    return additional
+
+
 def compare_varlist_attributes(record, pdu, rows, metadata):
     request = pdu["pdu_type"] == "confirmed_request"
-    fields = ("mms_deletable", "variable_list_truncated", "variable_list_truncation_reason",
-              "variable_count", "variables")
+    fields = ("mms_deletable", "variable_list_present", "variable_list_truncated",
+              "variable_list_truncation_reason", "variable_count", "variables")
     expected = pdu.get("object_name") if request else {key: pdu[key] for key in fields if key in pdu}
     if len(rows) != 1:
         status = "projection_missing" if not rows else "ambiguous_projection"
@@ -483,10 +495,8 @@ def compare_varlist_attributes(record, pdu, rows, metadata):
                             ("variable_count", int), ("variables", zeek_json)):
             if row[key] != "-":
                 actual[key] = decode(row[key])
-        compared = {key: actual[key] for key in fields if key in actual}
-        # Suricata omits both fields when it retains no named members.
-        if actual.get("variable_list_present") and actual.get("variables") == [] and "variables" not in expected:
-            expected = dict(expected, variables=[], variable_count=0)
+        additional = archived_varlist_fields(expected, actual)
+        compared = {key: actual[key] for key in fields if key in actual and key not in additional}
         if ("variable_list_present" not in actual or
                 actual["variable_list_present"] != ("variables" in actual and "variable_count" in actual)):
             differences.append("variable_list_present")
@@ -575,6 +585,9 @@ def pair_json(left, right, logged):
                 and expected.get("name_list_parse_error") != "missing_identifier_list"
                 and actual.get("identifiers") == []):
             additional.add("identifiers")
+        compared = {key: value for key, value in actual.items() if key not in additional}
+    elif pdu.get("service") == VARLIST_ATTRIBUTES and pdu["pdu_type"] == "confirmed_response":
+        additional = archived_varlist_fields(expected, actual)
         compared = {key: value for key, value in actual.items() if key not in additional}
     differences = [key for key in sorted(expected.keys() | compared.keys())
                    if key not in expected or key not in compared or not equal_json(expected[key], compared[key])]

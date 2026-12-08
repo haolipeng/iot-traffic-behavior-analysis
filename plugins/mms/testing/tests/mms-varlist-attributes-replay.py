@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check ordered named variable list attributes in offline replays."""
-# @TEST-REQUIRES: test -n "$MMS_VARLIST_ATTRIBUTES_REPLAYS"
-# @TEST-EXEC: python3 %INPUT "$PACKAGE/../testing/Scripts/compare-mms.py" "$MMS_VARLIST_ATTRIBUTES_REPLAYS"
+# @TEST-REQUIRES: test -n "$MMS_VARLIST_ATTRIBUTES_REPLAYS" || test -n "$MMS_VARLIST_ATTRIBUTES_JSON_REPLAYS"
+# @TEST-EXEC: python3 %INPUT "$PACKAGE/../testing/Scripts/compare-mms.py" "$MMS_VARLIST_ATTRIBUTES_REPLAYS" "$MMS_VARLIST_ATTRIBUTES_JSON_REPLAYS"
 
 import json
 from pathlib import Path
@@ -22,6 +22,14 @@ def compare(tool, run, code=0):
     return records
 
 
+def call_status(run, comparison):
+    if "call_status" in comparison:
+        return comparison["call_status"]
+    line, = comparison["zeek_pdus"]
+    log = run / "zeek/mms_pdu.log"
+    return json.loads(log.read_text().splitlines()[line - 1])["call_status"]
+
+
 def check_loss(tool, run, log_rows):
     records = compare(tool, run, code=1)
     requests = [r for r in records if r["pdu_type"] == "confirmed_request"]
@@ -37,11 +45,13 @@ def check_loss(tool, run, log_rows):
 
 
 def main(tool, root):
+    log_rows = runpy.run_path(tool)["zeek_log_rows"]
     cases = ("mms-expect-named-list", "mms-expect-named-list-segmented",
              "mms-service-anomaly-get-named-variable-list-attributes", "empty", "absent", "exact", "overflow")
     records = {case: compare(tool, root / case) for case in cases}
     request, response = records["mms-expect-named-list"]
-    assert request["actual"]["item"] == "LLN0$dsMmtr1", request
+    name = request["actual"].get("object_name", request["actual"])
+    assert name["item"] == "LLN0$dsMmtr1", request
     named = response["actual"]
     assert len(named["variables"]) == named["variable_count"] == 20
     assert named["variables"][0]["item"] == "MMTR1$MX$SupWh" and named["mms_deletable"] is False
@@ -49,19 +59,24 @@ def main(tool, root):
     segmented = [row for row in records["mms-expect-named-list-segmented"]
                  if row["pdu_type"] == "confirmed_response"]
     assert [(r["invoke_id"], r["actual"]["variable_count"]) for r in segmented] == [(3, 36), (4, 11), (5, 9)]
-    assert all(row["call_status"] == "matched" for row in segmented)
+    assert all(call_status(root / "mms-expect-named-list-segmented", row) == "matched" for row in segmented)
     assert len(records["mms-service-anomaly-get-named-variable-list-attributes"]) == 1
 
     _, empty = records["empty"]
-    assert empty["actual"] == {
+    assert empty["actual"] == empty["expected"] == {
         "mms_deletable": True, "variable_list_present": True, "variable_list_truncated": False,
         "variable_count": 0, "variables": [],
     }, empty
     _, absent = records["absent"]
-    assert absent["actual"] == {
+    assert absent["actual"] == absent["expected"] == {
         "mms_deletable": False, "variable_list_present": False, "variable_list_truncated": False,
     }, absent
-    assert absent["parse_status"] == "partial" and absent["call_status"] == "matched", absent
+    assert call_status(root / "absent", absent) == "matched", absent
+    _, business_response = next(
+        (line, row) for line, row in log_rows(root / "absent/zeek/mms_varlist_attributes.log")
+        if row["uid"] == absent["uid"] and int(row["pdu_seq"]) == absent["pdu_seq"]
+    )
+    assert business_response["parse_status"] == "partial", business_response
 
     _, exact = records["exact"]
     _, overflow = records["overflow"]
@@ -73,10 +88,11 @@ def main(tool, root):
     assert members[2] == {"scope": "aa_specific", "item": "AssociationMember"}
     assert members[-1]["item"] == "Member255"
 
-    check_loss(tool, root / "missing-segment", runpy.run_path(tool)["zeek_log_rows"])
+    check_loss(tool, root / "missing-segment", log_rows)
     print(f"{sum(map(len, records.values()))} named variable list attribute PDUs match")
 
 
 if __name__ == "__main__":
-    compare_tool, evidence = sys.argv[1:]
-    main(compare_tool, Path(evidence))
+    compare_tool, *replays = sys.argv[1:]
+    for evidence in filter(None, replays):
+        main(compare_tool, Path(evidence))
