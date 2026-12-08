@@ -419,7 +419,8 @@ def compare_name_list(record, pdu, metadata):
 
 def compare_var_attributes(record, pdu, rows, metadata):
     request = pdu["pdu_type"] == "confirmed_request"
-    fields = ("mms_deletable", "type_description", "type_description_tree", "type_parse_error")
+    fields = ("mms_deletable", "address", "type_description", "type_description_tree",
+              "type_parse_error", "source_type_limit")
     expected = (pdu.get("variable", {}) if request else {key: pdu[key] for key in fields if key in pdu})
     if len(rows) != 1:
         status = "projection_missing" if not rows else "ambiguous_projection"
@@ -436,18 +437,20 @@ def compare_var_attributes(record, pdu, rows, metadata):
         compared = actual
     else:
         actual = {}
-        for key in (*fields, "source_type_limit"):
-            value = row[key]
+        for key in fields:
+            value = row.get(key, "-")
             if value == "-":
                 continue
             if key == "mms_deletable":
                 actual[key] = {"T": True, "F": False}[value]
-            elif key == "type_description_tree":
+            elif key in ("address", "type_description_tree"):
                 actual[key] = zeek_json(value)
             else:
                 actual[key] = zeek_unescape(value).decode(errors="replace")
         differences = []
-        compared = {key: actual[key] for key in fields if key in actual}
+        # Archived EVE predating address recovery did not carry this marker.
+        compared = {key: actual[key] for key in fields
+                    if key in actual and (key != "source_type_limit" or key in expected)}
         if metadata.get("call_status", "-") != "-":
             record["call_status"] = metadata["call_status"]
     if expected != compared:

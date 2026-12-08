@@ -1,6 +1,8 @@
 module mms;
 
 export {
+    global variable_address_for_log: function(wire_address: Address): Address;
+
     type MMS_EndpointFields: record {
         src_ip:    addr;
         dst_ip:    addr;
@@ -356,4 +358,10 @@ function errorClass_to_string(err: ServiceError): string {
     }
 
     return remove_ns(str);
+}
+
+function variable_address_for_log(wire_address: Address): Address {
+    if (wire_address?$unconstrainedAddress)
+        return [$unconstrainedAddress=string_to_ascii_hex(wire_address$unconstrainedAddress)];
+    return wire_address;
 }

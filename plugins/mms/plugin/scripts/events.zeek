@@ -56,6 +56,7 @@ export {
 
     type VariableAttributesProjection: record {
         mms_deletable: bool;
+        address: Address &optional;
         type_description: string &optional;
         type_description_tree: VariableTypeDescription &optional;
         type_parse_error: string &optional;
@@ -388,7 +389,7 @@ event mms::mms_pdu(c: connection, is_orig: bool, pdu: MMSpdu) {
         pdu$confirmed_ResponsePDU$confirmedServiceResponse?$getVariableAccessAttributes)
         pdu$confirmed_ResponsePDU$confirmedServiceResponse$getVariableAccessAttributes$has_pdu_projection = T;
     # Keep observation, business dispatch and retirement in the same queue.
-    if (log_pdu || pdu?$confirmed_RequestPDU)
+    if (log_pdu || pdu?$confirmed_RequestPDU || pdu?$var_attributes_response)
         event observe_call(c, direction, pdu, pdu_seq, network_time(), metadata);
 
     # Initiate 阶段（MMS 会话建立，非底层 TCP 连接）。

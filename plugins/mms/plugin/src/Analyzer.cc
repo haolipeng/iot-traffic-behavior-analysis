@@ -89,6 +89,15 @@ std::string normalize_constructed_service(std::string_view bytes) {
         return {};
 
     const auto service = pdu->service.number;
+    if (pdu_tag == 0xa1 && pdu->service.tag == 0xa6) {
+        const auto offset = detail::primitive_variable_address_offset(pdu->service.value);
+        if (!offset)
+            return {};
+        // Retry the explicit Address wrapper with its constructed bit set.
+        std::string normalized(bytes);
+        normalized[static_cast<size_t>(pdu->service.value.data() - bytes.data()) + *offset] = '\xa1';
+        return normalized;
+    }
     if (pdu_tag == 0xa1) {
         // Download acknowledgements, ObtainFile and FileClose responses.
         if ((service != 26 && service != 28 && service != 46 && service != 74) ||
@@ -305,9 +314,26 @@ void Analyzer::DeliverPacket(int len, const u_char* data, bool orig, uint64_t, c
             decoded_pdu.reset(raw);
         }
     }
+    if (!projection && decoded.code != RC_OK && len > 0 && data[0] == 0xa1) {
+        const auto response = read_confirmed_fields(
+            {reinterpret_cast<const char*>(data), static_cast<size_t>(len)}, 0xa1, true);
+        if (response && response->service.tag == 0xa6) {
+            auto attributes = detail::inspect_variable_attributes(response->service.value);
+            if (attributes->GetField("address") && attributes->GetField("type_description_tree")) {
+                invoke_id = response->invoke_id;
+                projection = std::move(attributes);
+                projection_field = "var_attributes_response";
+            }
+        }
+    }
     ValPtr pdu;
-    if (decoded.code != RC_OK)
-        Weird("mms_parse_error", "unable to parse packet");
+    if (decoded.code != RC_OK) {
+        // Older generated ASN.1 types cannot represent every TypeSpecification.
+        const bool recovered_attributes = projection && std::string_view(projection_field) == "var_attributes_response" &&
+                                          projection->GetField("address") && projection->GetField("type_description_tree");
+        if (!recovered_attributes)
+            Weird("mms_parse_error", "unable to parse packet");
+    }
     else {
         char error[128];
         size_t error_len = sizeof(error);

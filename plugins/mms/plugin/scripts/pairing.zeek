@@ -163,7 +163,7 @@ event observe_call(c: connection, direction: string, pdu: MMSpdu, pdu_seq: count
         metadata$report_unsupported_access = pdu$report_unsupported_access;
     if (pdu?$initiate_services_supported)
         metadata$initiate_services_supported = pdu$initiate_services_supported;
-    if (log_pdu)
+    if (log_pdu || metadata?$var_attributes_response)
         event pdu_decoded(c, direction, pdu_seq, ts, metadata);
 }
 

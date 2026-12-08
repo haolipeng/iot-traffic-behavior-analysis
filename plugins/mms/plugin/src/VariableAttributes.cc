@@ -1,6 +1,7 @@
 #include "VariableAttributes.h"
 #include "BerField.h"
 
+#include <algorithm>
 #include <limits>
 #include <stdexcept>
 #include <zeek/ID.h>
@@ -72,6 +73,35 @@ IntrusivePtr<RecordVal> read_type_name(std::string_view bytes) {
         throw std::runtime_error(error);
     }
     return name;
+}
+
+IntrusivePtr<RecordVal> read_address(std::string_view bytes) {
+    BerField field;
+    if (!next_field(bytes, field) || !bytes.empty())
+        return {};
+
+    auto address = make_intrusive<RecordVal>(id::find_type<RecordType>("mms::Address"));
+    switch (field.tag) {
+    case 0x80: {
+        const auto number = read_unsigned32(field.value);
+        if (!number)
+            return {};
+        address->AssignField("numericAddress", static_cast<int64_t>(*number));
+        break;
+    }
+    case 0x81:
+        if (!std::all_of(field.value.begin(), field.value.end(),
+                         [](unsigned char c) { return c >= 0x20 && c <= 0x7e; }))
+            return {};
+        address->AssignField("symbolicAddress", field.value);
+        break;
+    case 0x82:
+        address->AssignField("unconstrainedAddress", field.value);
+        break;
+    default:
+        return {};
+    }
+    return address;
 }
 
 struct TypeKind {
@@ -208,9 +238,23 @@ IntrusivePtr<RecordVal> TypeParser::parse(std::string_view bytes, unsigned int d
 
 } // namespace
 
+std::optional<size_t> primitive_variable_address_offset(std::string_view service) {
+    BerField field;
+    const auto* start = service.data();
+    if (!next_field(service, field) || field.tag != 0x80 || field.value.size() != 1)
+        return std::nullopt;
+    const auto offset = static_cast<size_t>(service.data() - start);
+    if (!next_field(service, field) || field.tag != 0x81 || !read_address(field.value) ||
+        !next_field(service, field) || field.tag != 0xa2 || !service.empty())
+        return std::nullopt;
+    return offset;
+}
+
 IntrusivePtr<RecordVal> inspect_variable_attributes(std::string_view service) {
     auto projection = make_intrusive<RecordVal>(id::find_type<RecordType>("mms::VariableAttributesProjection"));
     bool deletable = false;
+    bool primitive_address_wrapper = false;
+    IntrusivePtr<RecordVal> address;
     IntrusivePtr<RecordVal> tree;
     try {
         while (!service.empty()) {
@@ -221,15 +265,23 @@ IntrusivePtr<RecordVal> inspect_variable_attributes(std::string_view service) {
                     deletable = field.value.front() != 0;
                 break;
             case 0xa1:
+            case 0x81: {
+                if (field.tag == 0x81) {
+                    primitive_address_wrapper = true;
+                    projection->AssignField("source_type_limit", "primitive_optional_address");
+                }
+                auto parsed = read_address(field.value);
+                if (primitive_address_wrapper && (address || !parsed))
+                    throw std::runtime_error("invalid GetVariableAccessAttributes response address");
+                if (!address)
+                    address = std::move(parsed);
                 break;
+            }
             case 0xa2:
                 if (tree)
                     throw std::runtime_error("duplicate typeSpecification in GetVariableAccessAttributes response");
                 tree = TypeParser{}.parse(field.value);
                 break;
-            case 0x81:
-                projection->AssignField("source_type_limit", "primitive_optional_address");
-                [[fallthrough]];
             default:
                 throw std::runtime_error("unexpected GetVariableAccessAttributes response field");
             }
@@ -243,6 +295,8 @@ IntrusivePtr<RecordVal> inspect_variable_attributes(std::string_view service) {
         projection->AssignField("type_parse_error", error.what());
     }
     projection->AssignField("mms_deletable", deletable);
+    if (address)
+        projection->AssignField("address", address);
     return projection;
 }
 

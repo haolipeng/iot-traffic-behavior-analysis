@@ -38,6 +38,7 @@ export {
         type_description_tree: string &log &optional;
         type_parse_error: string &log &optional;
         source_type_limit: string &log &optional;
+        address: string &log &optional;
     };
 
     # 声明日志 event，供 zeek_init 里 Log::create_stream 的 $ev 绑定（不是 MMS 协议事件）：
@@ -60,7 +61,7 @@ event zeek_init() &priority=5 {
         local filter = Log::get_filter(LOG_VAA, "default");
         filter$exclude = set("pdu_seq", "pdu_type", "object_scope", "object_domain", "object_item",
                              "mms_deletable", "type_description", "type_description_tree",
-                             "type_parse_error", "source_type_limit");
+                             "type_parse_error", "source_type_limit", "address");
         Log::add_filter(LOG_VAA, filter);
     }
 }
@@ -124,7 +125,8 @@ event VariableAccessAttributes(c: connection, direction: string, invokeID: int,
 }
 
 event pdu_decoded(c: connection, direction: string, pdu_seq: count, ts: time, metadata: ServiceMetadata) {
-    if (!log_var_attributes || !metadata?$var_attributes_response)
+    if (!log_var_attributes || !metadata?$var_attributes_response ||
+        (!log_pdu && !metadata?$var_attributes_request))
         return;
 
     local request: GetVariableAccessAttributes_Request;
@@ -136,6 +138,8 @@ event pdu_decoded(c: connection, direction: string, pdu_seq: count, ts: time, me
     local rec = var_attributes_record(c, direction, metadata$invoke_id, request, pdu_seq,
                                       "confirmed_response", result);
     rec$mms_deletable = projection$mms_deletable;
+    if (projection?$address)
+        rec$address = to_json(variable_address_for_log(projection$address));
     if (projection?$type_description) {
         rec$type_description = projection$type_description;
         rec$type_description_tree = to_json(projection$type_description_tree);
@@ -144,8 +148,12 @@ event pdu_decoded(c: connection, direction: string, pdu_seq: count, ts: time, me
         rec$type_parse_error = projection$type_parse_error;
     if (projection?$source_type_limit)
         rec$source_type_limit = projection$source_type_limit;
-    if (projection?$type_description && metadata?$var_attributes_decoded && metadata?$var_attributes_request)
-        rec$attributes = typeSpecification_to_string(metadata$var_attributes_decoded$typeSpecification, rec$variable);
+    if (projection?$type_description && metadata?$var_attributes_request) {
+        if (metadata?$var_attributes_decoded)
+            rec$attributes = typeSpecification_to_string(metadata$var_attributes_decoded$typeSpecification, rec$variable);
+        else if (rec?$type_description_tree)
+            rec$attributes = rec$type_description_tree;
+    }
     Log::write(LOG_VAA, rec);
 }
 

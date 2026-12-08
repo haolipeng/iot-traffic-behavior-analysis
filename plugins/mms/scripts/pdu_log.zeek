@@ -1,3 +1,4 @@
+@load ./helper
 @load ./write_projection
 @load ./pdu_report
 
@@ -64,6 +65,8 @@ export {
         type_description: string &optional;
         type_description_tree: VariableTypeDescription &optional;
         type_parse_error: string &optional;
+        address: Address &optional;
+        source_type_limit: string &optional;
         variable_count: count &optional;
         variable_list_truncated: bool &optional;
         variable_list_truncation_reason: string &optional;
@@ -229,6 +232,10 @@ function eve_attribute_fields(meta: ServiceMetadata, rec: PDURecord) {
     else if (meta?$var_attributes_response) {
         local attr = meta$var_attributes_response;
         rec$mms_deletable = attr$mms_deletable;
+        if (attr?$address)
+            rec$address = variable_address_for_log(attr$address);
+        if (attr?$source_type_limit)
+            rec$source_type_limit = attr$source_type_limit;
         if (attr?$type_description)
             rec$type_description = attr$type_description;
         if (attr?$type_description_tree)
@@ -383,6 +390,8 @@ event zeek_init() &priority=5 {
 
 event pdu_decoded(c: connection, direction: string, pdu_seq: count, ts: time,
                   metadata: ServiceMetadata) {
+    if (!log_pdu)
+        return;
     local rec: PDURecord = [$ts=ts, $uid=c$uid, $id=c$id, $pdu_seq=pdu_seq,
                             $direction=direction, $pdu_type=metadata$pdu_type];
     if (metadata$service != "-")
