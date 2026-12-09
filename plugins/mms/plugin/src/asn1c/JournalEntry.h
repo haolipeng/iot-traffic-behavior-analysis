@@ -14,6 +14,7 @@
 /* Including external dependencies */
 #include <OCTET_STRING.h>
 #include "EntryContent.h"
+#include "ANY.h"
 #include <constr_SEQUENCE.h>
 
 #ifdef __cplusplus
@@ -23,6 +24,7 @@ extern "C" {
 /* JournalEntry */
 typedef struct JournalEntry {
 	OCTET_STRING_t	 entryIdentifier;
+	ANY_t	 originatingApplication;
 	EntryContent_t	 entryContent;
 	
 	/* Context for parsing across buffer boundaries */

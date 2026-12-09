@@ -1,6 +1,7 @@
 @load ./helper
 @load ./write_projection
 @load ./pdu_report
+@load ./pdu_read_journal
 
 module mms;
 
@@ -85,6 +86,8 @@ export {
         _write_results: vector of EveWriteResult &optional;
         variables: vector of EveObjectName &optional;
         results: vector of EveAccessResult &optional;
+        read_journal_request: EveJournalRequest &optional;
+        read_journal_response: EveJournalResponse &optional;
         variable_list_name: EveObjectName &optional;
         iec61850_report: EveReport &optional;
         variable_access_unsupported_tag: count &optional;
@@ -436,6 +439,10 @@ event pdu_decoded(c: connection, direction: string, pdu_seq: count, ts: time,
     }
     eve_name_list_fields(metadata, rec);
     eve_attribute_fields(metadata, rec);
+    if (metadata?$read_journal_request)
+        rec$read_journal_request = eve_read_journal_request(metadata$read_journal_request);
+    if (metadata?$read_journal_response)
+        rec$read_journal_response = eve_read_journal_response(metadata$read_journal_response);
     if (metadata?$file_request)
         eve_file_request(metadata$file_request, rec);
     if (metadata?$file_response)
