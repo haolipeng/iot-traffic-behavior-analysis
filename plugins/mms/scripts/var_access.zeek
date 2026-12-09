@@ -2,6 +2,7 @@ module mms;
 
 @load ./log_builder
 @load ./helper
+@load ./data_tree
 
 export {
     # 在 Zeek 的 Log::ID 里增加两个 ID，后面 Log::create_stream / Log::write 用它们区分两条日志
@@ -113,34 +114,14 @@ function data_access_error_code(error: DataAccessError): string {
     return "unknown_error";
 }
 
-type DataTreeBudget: record {
-    remaining: count &default=4096;
-    truncated: count &default=0;
-};
-
-function read_data_node(data: Data, budget: DataTreeBudget, depth: count): string {
-    --budget$remaining;
-    if (data?$array || data?$structure) {
-        local children = data?$array ? data$array : data$structure;
+function variable_data_node(data: Data, kind: string, children: vector of any, truncated: bool): any {
+    if (kind != "") {
         local fields: vector of string;
-        local truncated_before = budget$truncated;
-        # Suricata enters the root Read and Write Data elements at BER depth 4.
-        if (depth > 12)
-            ++budget$truncated;
-        else {
-            for (i in children) {
-                if (budget$remaining == 0) {
-                    ++budget$truncated;
-                    break;
-                }
-                fields[|fields|] = read_data_node(children[i], budget, depth + 1);
-            }
-        }
-        local kind = data?$array ? "array" : "structure";
-        local key = data?$array ? "values" : "fields";
+        for (i in children)
+            fields[|fields|] = children[i] as string;
+        local key = kind == "array" ? "values" : "fields";
         return fmt("{\"type\":\"%s\",\"truncated\":%s,\"%s\":[%s]}", kind,
-                   budget$truncated > truncated_before ? "true" : "false", key,
-                   join_string_vec(fields, ","));
+                   truncated ? "true" : "false", key, join_string_vec(fields, ","));
     }
     # Zeek exposes tag 15 as a dotted OID. Suricata retains it as an unknown
     # Data tag. Preserve the decoded arcs for comparison.
@@ -153,8 +134,7 @@ function read_data_node(data: Data, budget: DataTreeBudget, depth: count): strin
 }
 
 function bounded_data_to_string(data: Data): string {
-    local budget: DataTreeBudget;
-    return read_data_node(data, budget, 0);
+    return project_data_tree(data, variable_data_node) as string;
 }
 
 function write_data_to_string(data: Data): string {

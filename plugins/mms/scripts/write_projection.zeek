@@ -223,8 +223,7 @@ function eve_write_item(request: Write_Request, idx: count, variables: count, va
         item$variable = eve_object_name(name);
     if (idx in request$listOfData) {
         local data = request$listOfData[idx];
-        local budget: DataTreeBudget;
-        local tree = eve_data(data, budget, 0);
+        local tree = eve_data(data);
         local layout: ControlLayout;
         if (item?$variable && variables == values)
             layout = control_layout(name, data);

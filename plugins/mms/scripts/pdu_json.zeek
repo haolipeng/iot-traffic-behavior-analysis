@@ -1,4 +1,5 @@
 @load ./var_access
+@load ./data_tree
 
 module mms;
 
@@ -126,28 +127,7 @@ function eve_binary_time(bytes: string): EveData {
     return result;
 }
 
-function eve_data(data: Data, budget: DataTreeBudget, depth: count): EveData {
-    --budget$remaining;
-    if (data?$array || data?$structure) {
-        local elements = data?$array ? data$array : data$structure;
-        local children: vector of any;
-        local before = budget$truncated;
-        if (depth > 12)
-            ++budget$truncated;
-        else {
-            for (i in elements) {
-                if (budget$remaining == 0) {
-                    ++budget$truncated;
-                    break;
-                }
-                local child = eve_data(elements[i], budget, depth + 1);
-                child$index = i;
-                children[i] = child;
-            }
-        }
-        return [$_type=data?$array ? "array" : "structure",
-                $truncated=budget$truncated > before, $children=children];
-    }
+function eve_scalar_data(data: Data): EveData {
     if (data?$floating_point) {
         local raw = data$floating_point;
         local value: EveData = [$_type="floating-point"];
@@ -203,16 +183,30 @@ function eve_data(data: Data, budget: DataTreeBudget, depth: count): EveData {
     return [$_type="unknown"];
 }
 
+function eve_data_node(data: Data, kind: string, children: vector of any, truncated: bool): any {
+    if (kind == "")
+        return eve_scalar_data(data);
+
+    for (i in children) {
+        local child = children[i] as EveData;
+        child$index = i;
+    }
+    local container: EveData = [$_type=kind, $truncated=truncated, $children=children];
+    return container;
+}
+
+function eve_data(data: Data): EveData {
+    return project_data_tree(data, eve_data_node) as EveData;
+}
+
 function eve_access_results(items: vector of AccessResult, limit: count): vector of EveAccessResult {
     local results: vector of EveAccessResult;
     for (i in items) {
         if (i >= limit)
             break;
         local item = items[i];
-        if (item?$success) {
-            local budget: DataTreeBudget = [$remaining=4096, $truncated=0];
-            results[i] = [$success=T, $data=eve_data(item$success, budget, 0)];
-        }
+        if (item?$success)
+            results[i] = [$success=T, $data=eve_data(item$success)];
         else if (item?$failure) {
             local name = item$failure == object_value_invalid ? "object-value-invalid" :
                          gsub(data_access_error_code(item$failure), /_/, "-");
