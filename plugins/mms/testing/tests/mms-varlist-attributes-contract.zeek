@@ -51,8 +51,14 @@ event zeek_init() {
     ];
     success_response$listOfVariable[0] = [$variableSpecification=member_spec];
 
-    event getNamedVariableListAttributesRequest(c, "orig_to_resp", 901, list_name);
-    event getNamedVariableListAttributesResponse(c, "resp_to_orig", 901, success_response);
+    local request_901_service: ConfirmedServiceRequest = [$getNamedVariableListAttributes=list_name];
+    local request_901: Confirmed_RequestPDU =
+        [$invokeID=901, $confirmedServiceRequest=request_901_service];
+    event mms_pdu(c, T, [$confirmed_RequestPDU=request_901]);
+    local response_901_service: ConfirmedServiceResponse = [$getNamedVariableListAttributes=success_response];
+    local response_901: Confirmed_ResponsePDU =
+        [$invokeID=901, $confirmedServiceResponse=response_901_service];
+    event mms_pdu(c, F, [$confirmed_ResponsePDU=response_901]);
 
     local error_list: ObjectName = [$vmd_specific="DatasetB"];
     local error_response: Confirmed_ErrorPDU = [
@@ -60,6 +66,9 @@ event zeek_init() {
         $serviceError=[$errorClass=[$access=ServiceError_object_access_denied]]
     ];
 
-    event getNamedVariableListAttributesRequest(c, "orig_to_resp", 902, error_list);
-    event confirmedErrorPDU_evt(c, "resp_to_orig", 902, error_response);
+    local request_902_service: ConfirmedServiceRequest = [$getNamedVariableListAttributes=error_list];
+    local request_902: Confirmed_RequestPDU =
+        [$invokeID=902, $confirmedServiceRequest=request_902_service];
+    event mms_pdu(c, T, [$confirmed_RequestPDU=request_902]);
+    event mms_pdu(c, F, [$confirmed_ErrorPDU=error_response]);
 }

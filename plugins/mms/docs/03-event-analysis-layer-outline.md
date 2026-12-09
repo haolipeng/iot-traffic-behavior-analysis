@@ -20,8 +20,7 @@
 
 ```text
 events.zeek         分拣包裹：判断 PDU 类型，触发服务级入口事件
-pairing_state.zeek  放储物柜：声明按 invokeID 配对需要的连接状态
-pairing.zeek        对取件号：缓存请求、配对响应、路由 confirmed error
+pairing.zeek        缓存请求、匹配并终结调用、路由 ConfirmedError
 main.zeek           记总账：一条连接最后写一条 mms.log
 var_access.zeek 等      记明细：读写变量等单独写专项日志
 ```
@@ -37,7 +36,7 @@ main.zeek       把设备名、协议版本等信息记在同一张「连接档�
 
 ## 2. `events.zeek` 与 `pairing.zeek`：分拣和配对分开
 
-`plugin/scripts/events.zeek` **自己不写日志**，主要负责把 `mms_pdu` 按类型分发到服务级入口事件。需要 `invokeID` 请求/响应配对的逻辑，集中放在 `pairing_state.zeek` 和 `pairing.zeek`：
+`plugin/scripts/events.zeek` **自己不写日志**，主要负责把 `mms_pdu` 按类型分发到服务级入口事件。`mms_pdu` 按连接分配序号，再同步调用 `pairing.zeek` 处理 Confirmed 调用。
 
 ```mermaid
 flowchart TB
@@ -47,12 +46,8 @@ flowchart TB
         C["按 PDU 类型触发 readRequest/writeResponse 等"]
         A --> B --> C
     end
-    subgraph pairing ["pairing module：配对"]
-        S["pairing_state.zeek<br/>声明 connection 储物柜"]
-        P["pairing.zeek<br/>缓存请求、配对响应、路由错误"]
-        S --> P
-    end
-    C --> P
+    B --> P["pairing.zeek<br/>登记请求、匹配并终结调用"]
+    P --> L["匹配结果用于业务事件与逐 PDU 日志"]
 ```
 
 这里的「储物柜」是什么？后面第 4 节会讲——用来**暂存请求，等响应来了再配对**。
@@ -116,22 +111,23 @@ $    「取出这个字段」—— 再往里看具体内容
 
 ```mermaid
 sequenceDiagram
-    participant 分发 as mms_pdu 分发
-    participant 请求事件 as read/write/getNameList 请求事件
-    participant 表 as connection 上的表
-    participant 响应事件 as read/write/getNameList 响应事件
+    participant 分发 as mms_pdu
+    participant 配对 as pairing.zeek
+    participant 表 as connection 上的待配对表
+    participant 投影 as 业务明细和逐 PDU 日志
 
-    分发->>请求事件: confirmed request，取件号 42
-    请求事件->>表: 按请求方向和 invokeID 缓存原始请求
-    分发->>响应事件: confirmed response，取件号 42
-    响应事件->>表: 查找反向发出的同号请求
-    响应事件->>响应事件: 凑齐变量名/写入值/查询上下文
-    响应事件->>表: 终结该调用
+    分发->>配对: Confirmed 请求，invokeID 42
+    配对->>表: 按请求方向和 invokeID 登记
+    分发->>配对: Confirmed 响应，invokeID 42
+    配对->>表: 查找反向同号请求并检查服务
+    配对->>配对: 保存匹配状态和可信请求上下文
+    配对->>表: 终结该调用
+    配对-->>投影: 投递保存的结果
 ```
 
-每个连接的 `mms_pending_calls` 由 `pairing_state.zeek` 声明，按请求方向和 `invokeID` 保存 Confirmed 请求。普通响应需要匹配请求服务。独立 ConfirmedError 从可信请求取得关联服务。一个请求终结后，同方向可以重用该调用号。同方向的同号请求发生重叠时，相关响应保留报文信息，关联状态记为 `ambiguous`。连接结束后清理剩余请求。
+每个连接的 `mms_pending_calls` 由 `pairing.zeek` 声明，按请求方向和 `invokeID` 保存 Confirmed 请求。普通响应需与待配对调用的服务相符，服务不符时保留待配对调用。独立 ConfirmedError 从可信请求取得关联服务。一个请求终结后，同方向可以重用该调用号。同方向的同号请求发生重叠时，服务相符的响应或独立错误各终结一次调用，关联状态记为 `ambiguous`。连接结束后清理剩余请求。
 
-`mms_file_handles` 不是 invokeID 配对表，而是文件服务的业务状态：FileOpen 建立文件句柄到文件路径的关联，FileRead/FileClose 再用句柄回填路径。
+文件服务按 PDU 顺序处理 `mms_file_handles`。配对成功的 FileOpen 响应建立句柄到路径的关联。FileRead 和 FileClose 用句柄回填路径，FileClose 响应写完明细后释放句柄。
 
 ## 5. 再拆一层：从一个读请求到「读了哪个变量」
 
@@ -143,9 +139,8 @@ sequenceDiagram
 
 ```mermaid
 flowchart TB
-    RR["readRequest"] --> Cache["缓存请求"]
     RR --> VR["拆成变量请求"]
-    RS["readResponse"] --> Lookup["按反向和 invokeID 取请求"]
+    RS["Confirmed Read 响应"] --> Lookup["使用响应自带的变量说明或已匹配请求"]
     Lookup --> VResp["生成读结果事件"]
 ```
 
@@ -153,9 +148,8 @@ flowchart TB
 
 ```mermaid
 flowchart TB
-    WR["writeRequest"] --> WCache["缓存请求"]
     WR --> WVReq["拆成写请求事件"]
-    WRes["writeResponse"] --> WLookup["按 invokeID 取请求"]
+    WRes["Confirmed Write 响应"] --> WLookup["使用已匹配请求中的对象和值"]
     WLookup --> WVResp["生成写结果事件"]
 ```
 
@@ -171,8 +165,8 @@ flowchart TB
 
 ```mermaid
 flowchart TB
-    PR["请求事件"] --> PCache["缓存请求"]
-    PS["响应事件"] --> PLookup["按 invokeID 取请求"]
+    PR["Confirmed 请求"] --> PCache["登记请求"]
+    PS["Confirmed 响应"] --> PLookup["使用已匹配请求"]
     PLookup --> PEvt["生成配对事件"]
 ```
 

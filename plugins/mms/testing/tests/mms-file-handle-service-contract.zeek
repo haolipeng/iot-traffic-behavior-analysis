@@ -46,13 +46,31 @@ event zeek_init() {
         $fileAttributes=[$sizeOfFile=+1024]
     ];
 
-    event fileOpenRequest(c, "orig_to_resp", 2001, open_request);
-    event fileOpenResponse(c, "resp_to_orig", 2001, open_response);
+    local request_2001_service: ConfirmedServiceRequest = [$fileOpen=open_request];
+    local request_2001: Confirmed_RequestPDU =
+        [$invokeID=2001, $confirmedServiceRequest=request_2001_service];
+    event mms_pdu(c, T, [$confirmed_RequestPDU=request_2001]);
+    local response_2001_service: ConfirmedServiceResponse = [$fileOpen=open_response];
+    local response_2001: Confirmed_ResponsePDU =
+        [$invokeID=2001, $confirmedServiceResponse=response_2001_service];
+    event mms_pdu(c, F, [$confirmed_ResponsePDU=response_2001]);
 
-    event fileReadRequest(c, "orig_to_resp", 2002, 42);
+    local request_2002_service: ConfirmedServiceRequest = [$fileRead=42];
+    local request_2002: Confirmed_RequestPDU =
+        [$invokeID=2002, $confirmedServiceRequest=request_2002_service];
+    event mms_pdu(c, T, [$confirmed_RequestPDU=request_2002]);
 
-    event fileCloseRequest(c, "orig_to_resp", 2003, 42);
-    event fileCloseResponse(c, "resp_to_orig", 2003, T);
+    local request_2003_service: ConfirmedServiceRequest = [$fileClose=42];
+    local request_2003: Confirmed_RequestPDU =
+        [$invokeID=2003, $confirmedServiceRequest=request_2003_service];
+    event mms_pdu(c, T, [$confirmed_RequestPDU=request_2003]);
+    local response_2003_service: ConfirmedServiceResponse = [$fileClose=T];
+    local response_2003: Confirmed_ResponsePDU =
+        [$invokeID=2003, $confirmedServiceResponse=response_2003_service];
+    event mms_pdu(c, F, [$confirmed_ResponsePDU=response_2003]);
 
-    event fileReadRequest(c, "orig_to_resp", 2004, 42);
+    local request_2004_service: ConfirmedServiceRequest = [$fileRead=42];
+    local request_2004: Confirmed_RequestPDU =
+        [$invokeID=2004, $confirmedServiceRequest=request_2004_service];
+    event mms_pdu(c, T, [$confirmed_RequestPDU=request_2004]);
 }

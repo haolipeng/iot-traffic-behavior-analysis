@@ -94,6 +94,29 @@ done < <(tail -n +2 "$manifest" | cut -f1 | sort -u)
 
 矩阵检查器复用逐报文比对，输出输入 SHA-256、EVE 和 Zeek 日志位置及 PDU 序号。删除 Identify 回放的 JSON 日志后运行该检查，退出 `1` 并指出对应输入。目标宿主上运行插件测试时，将对应的回放目录传给 `MMS_JSON_SERVICE_REPLAYS` 可启用矩阵检查。
 
+## 服务事件订阅与主动注入
+
+从 `mms_pdu` 分发的 `mms::readRequest`、`mms::readResponse` 等服务事件继续支持原有的四参数订阅和带 `pdu_seq` 的五参数订阅。开启或关闭 `mms::log_pdu` 时，五参数订阅都能收到连接内的 PDU 序号。
+
+直接触发服务事件会通知订阅者。需要登记 Confirmed 请求、匹配响应或独立错误、跟踪文件句柄的脚本应投递完整的 `mms_pdu`。例如，原先通过 `readRequest` 和 `readResponse` 注入的读调用可在 `mms` 模块中按下面的写法迁移。这里的 `T` 和 `F` 分别表示报文由连接发起端和应答端发送。应答端发起读请求时交换这两个方向。
+
+```zeek
+module mms;
+
+function submit_read(c: connection, invoke_id: int, read: Read_Request,
+                     result: Read_Response) {
+    local request_service: ConfirmedServiceRequest = [$read=read];
+    local request: Confirmed_RequestPDU =
+        [$invokeID=invoke_id, $confirmedServiceRequest=request_service];
+    event mms_pdu(c, T, [$confirmed_RequestPDU=request]);
+
+    local response_service: ConfirmedServiceResponse = [$read=result];
+    local response: Confirmed_ResponsePDU =
+        [$invokeID=invoke_id, $confirmedServiceResponse=response_service];
+    event mms_pdu(c, F, [$confirmed_ResponsePDU=response]);
+}
+```
+
 ## 逐 PDU 日志与业务明细
 
 用 `uid` 和 `pdu_seq` 关联同一次 Zeek 回放的 PDU 与业务明细。序号在每个连接内从 1 开始。同一个 PDU 拆出的多条变量明细共享序号；组合请求与响应的明细使用生成该行的响应或错误 PDU 序号。连接摘要仍按连接写入。

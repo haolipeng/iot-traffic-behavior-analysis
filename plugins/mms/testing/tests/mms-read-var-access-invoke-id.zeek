@@ -61,28 +61,43 @@ event zeek_init() {
         $specificationWithResult=F,
         $variableAccessSpecificatn=[$listOfVariable=request_variables]
     ];
-    event readRequest(c, "orig_to_resp", 77, cached_request);
+    local cached_request_service: ConfirmedServiceRequest = [$read=cached_request];
+    local cached_request_pdu: Confirmed_RequestPDU =
+        [$invokeID=77, $confirmedServiceRequest=cached_request_service];
+    event mms_pdu(c, T, [$confirmed_RequestPDU=cached_request_pdu]);
 
     local cached_response: Read_Response = [
         $listOfAccessResult=vector(cached_result)
     ];
-    event readResponse(c, "resp_to_orig", 77, cached_response);
+    local cached_response_service: ConfirmedServiceResponse = [$read=cached_response];
+    local cached_response_pdu: Confirmed_ResponsePDU =
+        [$invokeID=77, $confirmedServiceResponse=cached_response_service];
+    event mms_pdu(c, F, [$confirmed_ResponsePDU=cached_response_pdu]);
 
     local inline_response: Read_Response = [
         $variableAccessSpecificatn=[$listOfVariable=response_variables],
         $listOfAccessResult=vector(failure_result)
     ];
-    event readResponse(c, "resp_to_orig", 88, inline_response);
+    local inline_response_service: ConfirmedServiceResponse = [$read=inline_response];
+    local inline_response_pdu: Confirmed_ResponsePDU =
+        [$invokeID=88, $confirmedServiceResponse=inline_response_service];
+    event mms_pdu(c, F, [$confirmed_ResponsePDU=inline_response_pdu]);
 
     local list_request: Read_Request = [
         $specificationWithResult=T,
         $variableAccessSpecificatn=[$variableListName=list_name]
     ];
-    event readRequest(c, "orig_to_resp", 99, list_request);
+    local list_request_service: ConfirmedServiceRequest = [$read=list_request];
+    local list_request_pdu: Confirmed_RequestPDU =
+        [$invokeID=99, $confirmedServiceRequest=list_request_service];
+    event mms_pdu(c, T, [$confirmed_RequestPDU=list_request_pdu]);
 
     local list_response: Read_Response = [
         $variableAccessSpecificatn=[$variableListName=list_name],
         $listOfAccessResult=vector(list_result)
     ];
-    event readResponse(c, "resp_to_orig", 99, list_response);
+    local list_response_service: ConfirmedServiceResponse = [$read=list_response];
+    local list_response_pdu: Confirmed_ResponsePDU =
+        [$invokeID=99, $confirmedServiceResponse=list_response_service];
+    event mms_pdu(c, F, [$confirmed_ResponsePDU=list_response_pdu]);
 }

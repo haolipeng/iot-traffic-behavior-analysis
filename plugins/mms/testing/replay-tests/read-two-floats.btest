@@ -4,11 +4,32 @@
 # @TEST-EXEC: rc=0; replay-mms --local "$MMS_READ_REPLAY_PCAP" "$PWD/obsolete" "$MMS_READ_REPLAY_SURICATA" "$PACKAGE/../../.." --log-pdu 2> obsolete.err || rc=$?; test "$rc" -eq 2
 # @TEST-EXEC: test ! -e obsolete && rg -F 'use --log-pdu-json' obsolete.err
 # @TEST-EXEC: replay-mms --local "$MMS_READ_REPLAY_PCAP" "$PWD/json-replay" "$MMS_READ_REPLAY_SURICATA" "$PACKAGE/../../.." "${MMS_READ_REPLAY_ZEEK_BINARY:-}" --log-pdu-json
+# @TEST-EXEC: jq -se 'map(select(.service == "read")) as $read | ($read | map(.pdu_type)) == ["confirmed_request","confirmed_response"] and $read[1].invoke_id == 1 and $read[1].call_status == "matched" and $read[1].request_pdu_seq == $read[0].pdu_seq' json-replay/zeek/mms_pdu.log
 # @TEST-EXEC: compare-mms.py json-replay --service read > comparison.jsonl
 # @TEST-EXEC: jq -se 'map(.status) == ["match","match"] and (.[1].actual.results | map(.data.value) == [1234.5,-567.8900146484375])' comparison.jsonl
 # @TEST-EXEC: check-mms-read-two-floats replay > result.txt
+
+# @TEST-EXEC: mkdir subscribers-F subscribers-T
+# @TEST-EXEC: for mode in F T; do (cd "subscribers-$mode" && run-mms-zeek "${MMS_READ_REPLAY_ZEEK_BINARY:-/usr/local/zeek/bin/zeek}" -Cr ../replay/input.pcap local "$PACKAGE" ../read-subscribers.zeek LogAscii::use_json=F "mms::log_pdu=$mode" > subscribers.out) || exit; done
+# @TEST-EXEC: printf 'five resp_to_orig 1 4\nfour resp_to_orig 1\n' > subscribers.expected
+# @TEST-EXEC: for mode in F T; do sort "subscribers-$mode/subscribers.out" | diff -u subscribers.expected - || exit; done
+# @TEST-EXEC: zeek-cut operation invoke_id object_path < replay/zeek/mms_var_access.log > object-paths.expected
+# @TEST-EXEC: for mode in F T; do zeek-cut operation invoke_id object_path < "subscribers-$mode/mms_var_access.log" | diff -u object-paths.expected - || exit; done
 
 # @TEST-EXEC: cp -r replay altered
 # @TEST-EXEC: sed -i 's/0x08449a5000/0x08449a5001/g' altered/zeek/mms_var_access.log
 # @TEST-EXEC-FAIL: check-mms-read-two-floats altered 2> value.err
 # @TEST-EXEC: grep -F 'Zeek response value: expected 1234.5, got 1234.5001220703125' value.err
+
+
+# @TEST-START-FILE read-subscribers.zeek
+module ReadReplay;
+
+event mms::readResponse(c: connection, direction: string, invokeID: int, pdu: mms::Read_Response) {
+    print fmt("four %s %d", direction, invokeID);
+}
+
+event mms::readResponse(c: connection, direction: string, invokeID: int, pdu: mms::Read_Response, pdu_seq: count) {
+    print fmt("five %s %d %d", direction, invokeID, pdu_seq);
+}
+# @TEST-END-FILE

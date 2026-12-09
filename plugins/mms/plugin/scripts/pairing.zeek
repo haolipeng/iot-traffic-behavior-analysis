@@ -1,6 +1,20 @@
 module mms;
 
-@load ./pairing_state
+type PendingCall: record {
+    service: string;
+    choice: ConfirmedServiceRequest;
+    pdu_seq: count;
+    outstanding: count &default=1;
+    overlapping_services: table[string] of count &optional;
+};
+
+redef record connection += {
+    mms_pending_calls: table[string, int] of PendingCall &optional;
+};
+
+global project_confirmed_pdu: event(c: connection, direction: string, pdu: MMSpdu,
+                                    pdu_seq: count, metadata: ServiceMetadata,
+                                    choice: ConfirmedServiceRequest);
 
 const read_result_limit: count = 256;
 const file_pdu_services: set[string] = {
@@ -11,60 +25,68 @@ const file_pdu_services: set[string] = {
 # 缓存按连接、请求方向和 invokeID 隔离。重叠使用同号时，相关
 # 终结报文都不能信任缓存的业务字段，直至该号的未完成调用耗尽。
 function remember_call(c: connection, direction: string, invokeID: int, service: string,
-                       choice: ConfirmedServiceRequest, pdu_seq: count &default=0) {
+                       choice: ConfirmedServiceRequest, pdu_seq: count) {
     if (!c?$mms_pending_calls)
         c$mms_pending_calls = table();
 
     if ([direction, invokeID] in c$mms_pending_calls) {
         local previous = c$mms_pending_calls[direction, invokeID];
-        if (pdu_seq > 0 && pdu_seq == previous$pdu_seq)
-            return;
+        if (!previous?$overlapping_services) {
+            local services: table[string] of count = { [previous$service] = 1 } &default=0;
+            previous$overlapping_services = services;
+        }
+        ++previous$overlapping_services[service];
         ++previous$outstanding;
-        previous$ambiguous = T;
-        previous$pdu_seq = pdu_seq;
         return;
     }
 
     c$mms_pending_calls[direction, invokeID] = [$service=service, $choice=choice, $pdu_seq=pdu_seq];
 }
 
-function request_direction(direction: string): string {
-    return direction == "orig_to_resp" ? "resp_to_orig" : "orig_to_resp";
-}
-
-function find_call(c: connection, direction: string, invokeID: int, service: string): PendingCall {
-    local empty: ConfirmedServiceRequest;
-    local unmatched: PendingCall = [$service="", $choice=empty, $outstanding=0];
-    local origin = request_direction(direction);
+# Capture the association before retiring the slot. Queued projections own
+# their request choice and do not consult the pending table.
+function complete_call(c: connection, direction: string, metadata: ServiceMetadata): ConfirmedServiceRequest {
+    local choice: ConfirmedServiceRequest;
+    local origin = direction == "orig_to_resp" ? "resp_to_orig" : "orig_to_resp";
+    local invokeID = metadata$invoke_id;
+    metadata$call_status = "unmatched";
     if (!c?$mms_pending_calls || [origin, invokeID] !in c$mms_pending_calls)
-        return unmatched;
+        return choice;
 
     local call = c$mms_pending_calls[origin, invokeID];
-    if (!call$ambiguous && service != "" && call$service != service)
-        return unmatched;
-    return call;
-}
-
-function take_call(c: connection, direction: string, invokeID: int,
-                   service: string, consume: bool): ConfirmedServiceRequest {
-    local call = find_call(c, direction, invokeID, service);
-    if (consume && call$outstanding > 0) {
-        if (call$outstanding > 1)
-            --call$outstanding;
-        else
-            delete c$mms_pending_calls[request_direction(direction), invokeID];
+    local response = metadata$pdu_type == "confirmed_response";
+    local service = metadata$service;
+    if (call?$overlapping_services) {
+        # An error retires one call without identifying its service, so
+        # these counts bound how many calls each service could still have.
+        if (response) {
+            if (call$overlapping_services[service] == 0)
+                return choice;
+            --call$overlapping_services[service];
+        }
+        metadata$call_status = "ambiguous";
+    }
+    else {
+        if (response && call$service != service)
+            return choice;
+        metadata$call_status = "matched";
+        metadata$request_pdu_seq = call$pdu_seq;
+        if (call$service != "unknown")
+            metadata$request_service = call$service;
+        choice = call$choice;
     }
 
-    local empty: ConfirmedServiceRequest;
-    return call$ambiguous ? empty : call$choice;
+    if (call$outstanding > 1)
+        --call$outstanding;
+    else
+        delete c$mms_pending_calls[origin, invokeID];
+    return choice;
 }
 
-event observe_call(c: connection, direction: string, pdu: MMSpdu, pdu_seq: count, ts: time,
-                   metadata: ServiceMetadata) {
+function publish_pdu(c: connection, direction: string, pdu: MMSpdu, pdu_seq: count, ts: time,
+                     metadata: ServiceMetadata, choice: ConfirmedServiceRequest) {
     if (pdu?$confirmed_RequestPDU) {
         local request = pdu$confirmed_RequestPDU$confirmedServiceRequest;
-        remember_call(c, direction, metadata$invoke_id, metadata$service,
-                      request, pdu_seq);
         if (log_pdu) {
             if (metadata$service in file_pdu_services)
                 metadata$file_request = request;
@@ -92,64 +114,55 @@ event observe_call(c: connection, direction: string, pdu: MMSpdu, pdu_seq: count
                 metadata$domain_name = request$terminateDownloadSequence$domainName;
         }
     }
-    else if (pdu?$confirmed_ResponsePDU || pdu?$confirmed_ErrorPDU) {
-        local service = pdu?$confirmed_ErrorPDU ? "" : metadata$service;
-        local call = find_call(c, direction, metadata$invoke_id, service);
-        metadata$call_status = call$ambiguous ? "ambiguous" : call$outstanding == 0 ? "unmatched" : "matched";
-        if (metadata$call_status == "matched") {
-            if (call$pdu_seq > 0)
-                metadata$request_pdu_seq = call$pdu_seq;
-            if (call$service != "unknown")
-                metadata$request_service = call$service;
+    else if (pdu?$confirmed_ResponsePDU) {
+        if (pdu?$name_list_response)
+            metadata$name_list_response = pdu$name_list_response;
+        local response = pdu$confirmed_ResponsePDU$confirmedServiceResponse;
+        if (log_pdu && metadata$service in file_pdu_services)
+            metadata$file_response = response;
+        if (pdu?$var_attributes_response) {
+            metadata$var_attributes_response = pdu$var_attributes_response;
+            if (choice?$getVariableAccessAttributes)
+                metadata$var_attributes_request = choice$getVariableAccessAttributes;
+            if (response?$getVariableAccessAttributes) {
+                response$getVariableAccessAttributes$has_pdu_projection = T;
+                metadata$var_attributes_decoded = response$getVariableAccessAttributes;
+            }
         }
-        if (pdu?$confirmed_ResponsePDU) {
-            if (pdu?$name_list_response)
-                metadata$name_list_response = pdu$name_list_response;
-            local response = pdu$confirmed_ResponsePDU$confirmedServiceResponse;
-            if (log_pdu && metadata$service in file_pdu_services)
-                metadata$file_response = response;
-            if (pdu?$var_attributes_response) {
-                metadata$var_attributes_response = pdu$var_attributes_response;
-                if (metadata$call_status == "matched" && call$choice?$getVariableAccessAttributes)
-                    metadata$var_attributes_request = call$choice$getVariableAccessAttributes;
-                if (response?$getVariableAccessAttributes)
-                    metadata$var_attributes_decoded = response$getVariableAccessAttributes;
+        if (log_pdu && response?$getNamedVariableListAttributes)
+            metadata$varlist_response = response$getNamedVariableListAttributes;
+        if (pdu?$varlist_deletable_without_members) {
+            metadata$varlist_deletable_without_members = pdu$varlist_deletable_without_members;
+            if (choice?$getNamedVariableListAttributes)
+                metadata$varlist_request = choice$getNamedVariableListAttributes;
+        }
+        if (response?$read) {
+            if (log_pdu)
+                metadata$read_response = response$read;
+            local count_seen = |response$read$listOfAccessResult|;
+            metadata$truncated = count_seen > read_result_limit;
+            metadata$result_count = metadata$truncated ? read_result_limit : count_seen;
+            if (metadata$truncated) {
+                # Suricata Read stops at the limit without counting the remainder.
+                metadata$original_count = read_result_limit;
+                metadata$truncation_reason = "access_result_limit";
             }
-            if (log_pdu && response?$getNamedVariableListAttributes)
-                metadata$varlist_response = response$getNamedVariableListAttributes;
-            if (pdu?$varlist_deletable_without_members) {
-                metadata$varlist_deletable_without_members = pdu$varlist_deletable_without_members;
-                if (metadata$call_status == "matched" && call$choice?$getNamedVariableListAttributes)
-                    metadata$varlist_request = call$choice$getNamedVariableListAttributes;
-            }
-            if (response?$read) {
-                if (log_pdu)
-                    metadata$read_response = response$read;
-                local count_seen = |response$read$listOfAccessResult|;
-                metadata$truncated = count_seen > read_result_limit;
-                metadata$result_count = metadata$truncated ? read_result_limit : count_seen;
-                if (metadata$truncated) {
-                    # Suricata Read stops at the limit without counting the remainder.
-                    metadata$original_count = read_result_limit;
-                    metadata$truncation_reason = "access_result_limit";
+        }
+        else if (log_pdu && response?$downloadSegment && response$downloadSegment$loadData?$non_coded) {
+            metadata$domain_data_length = |response$downloadSegment$loadData$non_coded|;
+            metadata$domain_more_follows = response$downloadSegment$moreFollows;
+        }
+        else if (response?$write) {
+            metadata$write_response = response$write;
+            metadata$result_count = |response$write|;
+            if (metadata$call_status != "matched") {
+                local statuses: vector of string;
+                for (i in response$write) {
+                    local result = response$write[i];
+                    statuses[i] = result?$failure ? cat(result$failure) :
+                                  result?$success && result$success ? "success" : "unknown";
                 }
-            }
-            else if (log_pdu && response?$downloadSegment && response$downloadSegment$loadData?$non_coded) {
-                metadata$domain_data_length = |response$downloadSegment$loadData$non_coded|;
-                metadata$domain_more_follows = response$downloadSegment$moreFollows;
-            }
-            else if (response?$write) {
-                metadata$write_response = response$write;
-                metadata$result_count = |response$write|;
-                if (metadata$call_status != "matched") {
-                    local statuses: vector of string;
-                    for (i in response$write) {
-                        local result = response$write[i];
-                        statuses[i] = result?$failure ? cat(result$failure) :
-                                      result?$success && result$success ? "success" : "unknown";
-                    }
-                    metadata$result_statuses = statuses;
-                }
+                metadata$result_statuses = statuses;
             }
         }
     }
@@ -167,27 +180,28 @@ event observe_call(c: connection, direction: string, pdu: MMSpdu, pdu_seq: count
         event pdu_decoded(c, direction, pdu_seq, ts, metadata);
 }
 
-event retire_call(c: connection, direction: string, metadata: ServiceMetadata) {
-    if (metadata$pdu_type == "confirmed_response" || metadata$pdu_type == "confirmed_error")
-        take_call(c, direction, metadata$invoke_id, metadata$pdu_type == "confirmed_error" ? "" : metadata$service);
+function process_pdu(c: connection, direction: string, pdu: MMSpdu, pdu_seq: count,
+                     ts: time, metadata: ServiceMetadata) {
+    local choice: ConfirmedServiceRequest;
+    if (metadata$pdu_type == "confirmed_request")
+        remember_call(c, direction, metadata$invoke_id, metadata$service,
+                      pdu$confirmed_RequestPDU$confirmedServiceRequest, pdu_seq);
+    else if (metadata$pdu_type == "confirmed_response" || metadata$pdu_type == "confirmed_error")
+        choice = complete_call(c, direction, metadata);
+
+    if (log_pdu || pdu?$var_attributes_response)
+        publish_pdu(c, direction, pdu, pdu_seq, ts, metadata, choice);
+    if (metadata?$call_status || (metadata$pdu_type == "confirmed_request" && metadata$service == "file_read"))
+        event project_confirmed_pdu(c, direction, pdu, pdu_seq, metadata, choice);
 }
 
-global clear_pending_calls: event(c: connection);
-
-event clear_pending_calls(c: connection) {
+event connection_state_remove(c: connection) {
     if (c?$mms_pending_calls)
         delete c$mms_pending_calls;
 }
 
-event connection_state_remove(c: connection) {
-    if (c?$mms_pending_calls || c$mms_pdu_seq > 0)
-        event clear_pending_calls(c);
-}
-
 # 将 Read_Request PDU 映射为一个或多个 VariableReadRequest / VariableListReadRequest 事件。
 event readRequest(c: connection, direction: string, invokeID: int, pdu: Read_Request, pdu_seq: count) {
-    remember_call(c, direction, invokeID, "read", [$read=pdu], pdu_seq);
-
     if(pdu$variableAccessSpecificatn?$listOfVariable) {
         for(i in pdu$variableAccessSpecificatn$listOfVariable)
             event VariableReadRequest(c, direction, invokeID, pdu$variableAccessSpecificatn$listOfVariable[i]$variableSpecification$name, pdu_seq);
@@ -198,8 +212,8 @@ event readRequest(c: connection, direction: string, invokeID: int, pdu: Read_Req
 }
 
 # 将 Read_Response PDU 映射为一个或多个读响应或读错误事件。
-event readResponse(c: connection, direction: string, invokeID: int, pdu: Read_Response, pdu_seq: count) {
-    local choice = take_call(c, direction, invokeID, "read", pdu_seq == 0);
+function project_read_response(c: connection, direction: string, invokeID: int, pdu: Read_Response, pdu_seq: count,
+                               choice: ConfirmedServiceRequest) {
     if (!pdu?$variableAccessSpecificatn && !choice?$read)
         return;
 
@@ -231,8 +245,6 @@ event readResponse(c: connection, direction: string, invokeID: int, pdu: Read_Re
 
 # 将 Write_Request PDU 映射为一个或多个 VariableWriteRequest / VariableListWriteRequest 事件。
 event writeRequest(c: connection, direction: string, invokeID: int, pdu: Write_Request, pdu_seq: count) {
-    remember_call(c, direction, invokeID, "write", [$write=pdu], pdu_seq);
-
     if(pdu$variableAccessSpecificatn?$listOfVariable) {
         for(i in pdu$variableAccessSpecificatn$listOfVariable) {
             if (i !in pdu$listOfData ||
@@ -263,8 +275,8 @@ event writeRequest(c: connection, direction: string, invokeID: int, pdu: Write_R
 }
 
 # 将 Write_Response PDU 映射为一个或多个写响应或写错误事件。
-event writeResponse(c: connection, direction: string, invokeID: int, pdu: Write_Response, pdu_seq: count) {
-    local choice = take_call(c, direction, invokeID, "write", pdu_seq == 0);
+function project_write_response(c: connection, direction: string, invokeID: int, pdu: Write_Response, pdu_seq: count,
+                               choice: ConfirmedServiceRequest) {
     if (!choice?$write)
         return;
 
@@ -290,51 +302,9 @@ event writeResponse(c: connection, direction: string, invokeID: int, pdu: Write_
     }
 }
 
-# 配对类服务按请求方向缓存，仅关联同服务的反向响应。
-
-event getNameListRequest(c: connection, direction: string, invokeID: int, pdu: GetNameList_Request, pdu_seq: count) {
-    remember_call(c, direction, invokeID, "get_name_list", [$getNameList=pdu], pdu_seq);
-}
-
-event getNameListResponse(c: connection, direction: string, invokeID: int, pdu: GetNameList_Response, pdu_seq: count) {
-    local choice = take_call(c, direction, invokeID, "get_name_list", pdu_seq == 0);
-    if (choice?$getNameList)
-        event NameList(c, direction, invokeID, choice$getNameList, pdu, pdu_seq);
-}
-
-event getVariableAccessAttributesRequest(c: connection, direction: string, invokeID: int, pdu: GetVariableAccessAttributes_Request, pdu_seq: count) {
-    remember_call(c, direction, invokeID, "get_variable_access_attributes", [$getVariableAccessAttributes=pdu], pdu_seq);
-}
-
-event getVariableAccessAttributesResponse(c: connection, direction: string, invokeID: int, pdu: GetVariableAccessAttributes_Response, pdu_seq: count) {
-    local choice = take_call(c, direction, invokeID, "get_variable_access_attributes", pdu_seq == 0);
-    if (choice?$getVariableAccessAttributes)
-        event VariableAccessAttributes(c, direction, invokeID, choice$getVariableAccessAttributes, pdu, pdu_seq);
-}
-
-event getNamedVariableListAttributesRequest(c: connection, direction: string, invokeID: int, pdu: GetNamedVariableListAttributes_Request, pdu_seq: count) {
-    remember_call(c, direction, invokeID, "get_named_variable_list_attributes", [$getNamedVariableListAttributes=pdu], pdu_seq);
-}
-
-event getNamedVariableListAttributesResponse(c: connection, direction: string, invokeID: int, pdu: GetNamedVariableListAttributes_Response, pdu_seq: count) {
-    local choice = take_call(c, direction, invokeID, "get_named_variable_list_attributes", pdu_seq == 0);
-    if (choice?$getNamedVariableListAttributes)
-        event NamedVariableListAttributes(c, direction, invokeID, choice$getNamedVariableListAttributes, pdu, pdu_seq);
-}
-
-event fileOpenRequest(c: connection, direction: string, invokeID: int, pdu: FileOpen_Request, pdu_seq: count) {
-    remember_call(c, direction, invokeID, "file_open", [$fileOpen=pdu], pdu_seq);
-}
-
-event fileCloseRequest(c: connection, direction: string, invokeID: int, pdu: FileClose_Request, pdu_seq: count) {
-    remember_call(c, direction, invokeID, "file_close", [$fileClose=pdu], pdu_seq);
-}
-
 # 独立错误没有服务标签。可信的反向请求提供业务对象和服务归属。
-event confirmedErrorPDU_evt(c: connection, direction: string, invokeID: int, pdu: Confirmed_ErrorPDU, pdu_seq: count) {
-    local call = find_call(c, direction, invokeID, "");
-    local request_matched = call$outstanding > 0 && !call$ambiguous;
-    local choice = take_call(c, direction, invokeID, "", pdu_seq == 0);
+function project_confirmed_error(c: connection, direction: string, invokeID: int, pdu: Confirmed_ErrorPDU, pdu_seq: count,
+                                 choice: ConfirmedServiceRequest, request_matched: bool) {
     if (choice?$read) {
         local read_request = choice$read;
         if(read_request$variableAccessSpecificatn?$listOfVariable) {
@@ -365,4 +335,34 @@ event confirmedErrorPDU_evt(c: connection, direction: string, invokeID: int, pdu
         event NamedVariableListAttributesError(c, direction, invokeID, choice$getNamedVariableListAttributes, pdu, pdu_seq);
     else
         event UnmatchedConfirmedError(c, direction, invokeID, pdu, pdu_seq, request_matched);
+}
+
+event readResponse(c: connection, direction: string, invokeID: int, pdu: Read_Response, pdu_seq: count) {
+    if (pdu?$variableAccessSpecificatn) {
+        local empty: ConfirmedServiceRequest;
+        project_read_response(c, direction, invokeID, pdu, pdu_seq, empty);
+    }
+}
+
+event project_confirmed_pdu(c: connection, direction: string, pdu: MMSpdu, pdu_seq: count,
+                            metadata: ServiceMetadata, choice: ConfirmedServiceRequest) {
+    local invokeID = metadata$invoke_id;
+    if (pdu?$confirmed_ResponsePDU) {
+        local response = pdu$confirmed_ResponsePDU$confirmedServiceResponse;
+        if (response?$read && !response$read?$variableAccessSpecificatn)
+            project_read_response(c, direction, invokeID, response$read, pdu_seq, choice);
+        else if (response?$write)
+            project_write_response(c, direction, invokeID, response$write, pdu_seq, choice);
+        else if (response?$getNameList && choice?$getNameList)
+            event NameList(c, direction, invokeID, choice$getNameList, response$getNameList, pdu_seq);
+        else if (response?$getVariableAccessAttributes && choice?$getVariableAccessAttributes)
+            event VariableAccessAttributes(c, direction, invokeID, choice$getVariableAccessAttributes,
+                                           response$getVariableAccessAttributes, pdu_seq);
+        else if (response?$getNamedVariableListAttributes && choice?$getNamedVariableListAttributes)
+            event NamedVariableListAttributes(c, direction, invokeID, choice$getNamedVariableListAttributes,
+                                              response$getNamedVariableListAttributes, pdu_seq);
+    }
+    else if (pdu?$confirmed_ErrorPDU)
+        project_confirmed_error(c, direction, invokeID, pdu$confirmed_ErrorPDU, pdu_seq, choice,
+                                metadata$call_status == "matched");
 }
