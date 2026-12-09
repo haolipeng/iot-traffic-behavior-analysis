@@ -1,0 +1,6 @@
+# @TEST-DOC: Preserve the wire bytes of MMS bit strings in report JSON.
+# The synthetic report sets unused bits in OptFlds, Inclusion and a boolean array.
+# @TEST-EXEC: run-mms-zeek zeek -C -r "$TRACES/report-bit-string-padding.pcap" local "$PACKAGE" mms::log_pdu=T mms::log_pdu_information_report_values=T
+# @TEST-EXEC: jq -se 'map(select(.service == "information_report")) | length == 1 and (.[0] | .iec61850_report.decode_ok and .iec61850_report.inclusion_count == 1 and (.iec61850_report.opt_flds | all(. == false)))' mms_pdu.log
+# @TEST-EXEC: jq -se 'map(select(.service == "information_report"))[0] | .iec61850_report.opt_flds_hex == "003f" and (.results[2].data == {"type":"bit-string","value_hex":"ff","unused_bits":7,"bits":[true]}) and (.results[3].data == {"type":"boolean-array","value_hex":"bf","unused_bits":5,"bits":[true,false,true]})' mms_pdu.log
+# @TEST-EXEC: grep -Fq '0x0000' mms_varlist_access.log && grep -Fq '0x80' mms_varlist_access.log

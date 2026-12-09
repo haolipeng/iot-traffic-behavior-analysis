@@ -53,6 +53,19 @@ template <typename T> inline IntrusivePtr<Val> convert(const T *s) {
                                    reinterpret_cast<const char *>(s->buf));
 }
 
+void assign_data_bit_string(const IntrusivePtr<RecordVal>& container,
+                            const char* field, const BIT_STRING_t& bits) {
+  container->AssignField(field, convert(&bits));
+  container->AssignField("bit_unused", static_cast<uint64_t>(bits.bits_unused));
+
+  if (bits.size <= 0 || bits.ber_padding == 0)
+    return;
+
+  std::string wire_bytes(reinterpret_cast<const char*>(bits.buf), bits.size);
+  wire_bytes.back() = static_cast<char>(bits.buf[bits.size - 1] | bits.ber_padding);
+  container->AssignField("bit_string_wire_bytes", make_intrusive<StringVal>(wire_bytes));
+}
+
 bool is_bit_set(const BIT_STRING_t *s, unsigned int idx) {
     if (!s || idx >= (unsigned int)(s->size * 8 - s->bits_unused) || s->size <= 0)
         return false;
@@ -5191,13 +5204,8 @@ IntrusivePtr<Val> process_Data(const Data_t *src) {
       container->AssignField("boolean", res);
     }
 
-    if (src->present == Data_PR_bit_string) {
-      const auto _new_src = ptr(src->choice.bit_string);
-      const auto src = _new_src;
-      const auto res = convert(src);
-      container->AssignField("bit_string", res);
-      container->AssignField("bit_unused", static_cast<uint64_t>(src->bits_unused));
-    }
+    if (src->present == Data_PR_bit_string)
+      assign_data_bit_string(container, "bit_string", src->choice.bit_string);
 
     if (src->present == Data_PR_integer) {
       const auto _new_src = ptr(src->choice.integer);
@@ -5260,13 +5268,8 @@ IntrusivePtr<Val> process_Data(const Data_t *src) {
       container->AssignField("bcd", res);
     }
 
-    if (src->present == Data_PR_booleanArray) {
-      const auto _new_src = ptr(src->choice.booleanArray);
-      const auto src = _new_src;
-      const auto res = convert(src);
-      container->AssignField("booleanArray", res);
-      container->AssignField("bit_unused", static_cast<uint64_t>(src->bits_unused));
-    }
+    if (src->present == Data_PR_booleanArray)
+      assign_data_bit_string(container, "booleanArray", src->choice.booleanArray);
 
     if (src->present == Data_PR_objId) {
       const auto _new_src = ptr(src->choice.objId);

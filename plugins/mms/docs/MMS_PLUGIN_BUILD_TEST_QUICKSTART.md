@@ -49,6 +49,20 @@ MMS_READ_REPLAY_ZEEK_BINARY="$zeek_bin" \
 
 命令打印测试产物目录，其中有双端日志、输入 SHA-256、退出码和 Read 值检查结果。其他抓包的双端回放及服务比对见 [回放工具说明](../testing/Scripts/README)。
 
+## 对照 InformationReport
+
+用 `replay-mms` 回放时，`--log-pdu-json` 可验证 Zeek 默认摘要档。显式指定
+`--mms-report-mode summary` 对照双端摘要，指定 `--mms-report-mode detail`
+对照同一 PDU 中的摘要和 `results`。对于
+`mms-expect-information-report-variables/input.pcap`，同时传入
+`--mms-report-port 1102` 和所需的档位。
+
+`0819-1.pcap` 的帧 40 和 1341 是原始抓包中的帧号。本次回放对应 Suricata EVE 的
+`pcap_cnt=43` 和 `1344`，以及 Zeek 各自连接内的 `pdu_seq=1` 和 `7`。
+可用端点、`rpt_id` 和 `time_of_entry` 确认对应的报告。JSON 的 `opt_flds_hex`
+和位串 `value_hex` 保留线上原始字节。解读选项位和计算包含数时只使用有效位。
+[双端验收样本](https://github.com/haolipeng/suricata-8.0.4-study/issues/151)
+
 ## 排查缺少 MMS 日志
 
 - 检查退出码，再沿 `conn.log`、`tpkt.log`、`cotp_conn.log`、`sess.log`、`pres.log` 和 `acse.log` 定位协议栈。对照 `weird.log` 和 `mms_parse_status.log` 查看解析诊断。

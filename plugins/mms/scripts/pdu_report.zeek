@@ -102,7 +102,8 @@ function eve_report(items: vector of AccessResult, limit: count): EveReport {
              $entry_id=mms_bit(options, 7), $conf_revision=mms_bit(options, 8),
              $segmentation=mms_bit(options, 9)];
     result$opt_flds = flags;
-    result$opt_flds_hex = string_to_ascii_hex(options);
+    local wire_options = node?$bit_string_wire_bytes ? node$bit_string_wire_bytes : options;
+    result$opt_flds_hex = string_to_ascii_hex(wire_options);
     local idx: count = 2;
     if (flags$sequence_number) {
         local sq = report_unsigned(report_node(items, idx, limit));

@@ -168,10 +168,14 @@ function eve_scalar_data(data: Data): EveData {
                     $fraction=bytestring_to_count(utc[4:7]), $quality=bytestring_to_count(utc[7:8])];
         return [$_type="unknown", $tag=17, $value_hex=string_to_ascii_hex(utc)];
     }
-    if (data?$bit_string && data?$bit_unused)
-        return eve_bit_data("bit-string", data$bit_string, data$bit_unused);
-    if (data?$booleanArray && data?$bit_unused)
-        return eve_bit_data("boolean-array", data$booleanArray, data$bit_unused);
+    if (data?$bit_string && data?$bit_unused) {
+        local bytes = data?$bit_string_wire_bytes ? data$bit_string_wire_bytes : data$bit_string;
+        return eve_bit_data("bit-string", bytes, data$bit_unused);
+    }
+    if (data?$booleanArray && data?$bit_unused) {
+        local array_bytes = data?$bit_string_wire_bytes ? data$bit_string_wire_bytes : data$booleanArray;
+        return eve_bit_data("boolean-array", array_bytes, data$bit_unused);
+    }
     if (data?$real_bytes)
         return [$_type="unknown", $tag=8, $value_hex=string_to_ascii_hex(data$real_bytes)];
     if (data?$generalized_time_bytes)

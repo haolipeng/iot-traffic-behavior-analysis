@@ -16,6 +16,7 @@ typedef struct BIT_STRING_s {
 	int size;	/* Size of the above buffer */
 
 	int bits_unused;/* Unused trailing bits in the last octet (0..7) */
+	uint8_t ber_padding; /* Original values of the unused bits in BER */
 
 	asn_struct_ctx_t _asn_ctx;	/* Parsing across buffer boundaries */
 } BIT_STRING_t;

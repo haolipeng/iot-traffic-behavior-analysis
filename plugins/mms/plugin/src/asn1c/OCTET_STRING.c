@@ -496,8 +496,11 @@ OCTET_STRING_decode_ber(asn_codec_ctx_t *opt_codec_ctx,
 	 * BIT STRING-specific processing.
 	 */
 	if(type_variant == ASN_OSUBV_BIT && st->size) {
-		/* Finalize BIT STRING: zero out unused bits. */
-		st->buf[st->size-1] &= 0xff << st->bits_unused;
+		/* Keep the original padding for MMS wire-value logging. */
+		uint8_t *last = &st->buf[st->size-1];
+		uint8_t normalized = *last & (0xffu << st->bits_unused);
+		st->ber_padding = *last ^ normalized;
+		*last = normalized;
 	}
 
 	ASN_DEBUG("Took %ld bytes to encode %s: [%s]:%ld",
