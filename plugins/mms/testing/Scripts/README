@@ -55,7 +55,13 @@ Manual dual-engine replay
 
 Supply absolute input and checkout paths and a fresh output path with an
 existing parent directory. The Suricata checkout supplies src/suricata and
-suricata.yaml. For a manual run, use ZEEK_PLUGIN_PATH to select the Zeek
-plugin build. The SSH form uses batch-mode SSH/SCP from the Suricata host.
-It removes the remote scratch directory after a successful copy and reports
-the directory on failure.
+suricata.yaml. Run a Zeek-only replay from the output directory:
+
+  "$ZEEK_CHECKOUT/plugins/mms/testing/Scripts/run-mms-zeek" /usr/local/zeek/bin/zeek \
+    -Cr "$PCAP" local "$ZEEK_CHECKOUT/plugins/mms/scripts" mms::log_pdu=T
+
+Both forms of replay-mms use run-mms-zeek. The launcher searches the checkout's
+built MMS plugin first, so its native analyzer and event scripts are loaded
+together. Build the MMS plugin in that checkout before running a replay.
+The SSH form uses batch-mode SSH/SCP from the Suricata host. It removes the
+remote scratch directory after a successful copy and reports it on failure.

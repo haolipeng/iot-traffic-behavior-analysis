@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if (( $# < 1 )); then
+    echo "Usage: run-mms-zeek ZEEK_BINARY [ZEEK_ARGS...]" >&2
+    exit 2
+fi
+
+if ! zeek=$(command -v -- "$1"); then
+    printf 'run-mms-zeek: Zeek executable not found: %s\n' "$1" >&2
+    exit 1
+fi
+zeek=$(realpath -e -- "$zeek")
+shift
+mms_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
+mms_build=$mms_dir/build
+if [[ ! -r "$mms_build/__zeek_plugin__" || ! -r "$mms_build/scripts/__load__.zeek" ]] ||
+    ! compgen -G "$mms_build/lib/OSS-MMS.*" >/dev/null; then
+    printf 'run-mms-zeek: build the MMS plugin in %s before replaying\n' "$mms_dir" >&2
+    exit 1
+fi
+
+plugin_path=${ZEEK_PLUGIN_PATH-}
+if [[ ! -v ZEEK_PLUGIN_PATH ]]; then
+    zeek_config=${zeek%/*}/zeek-config
+    if [[ ! -x "$zeek_config" ]]; then
+        zeek_config=${zeek%/*}/../zeek-config
+    fi
+    if [[ ! -x "$zeek_config" ]]; then
+        if ! zeek_config=$(command -v zeek-config); then
+            echo "run-mms-zeek: provide ZEEK_PLUGIN_PATH or make zeek-config available" >&2
+            exit 1
+        fi
+    fi
+    plugin_path=$("$zeek_config" --plugin_dir)
+fi
+
+pres_build=$mms_dir/../pres/build
+if [[ -r "$pres_build/__zeek_plugin__" && -r "$pres_build/scripts/__load__.zeek" ]] &&
+    compgen -G "$pres_build/lib/OSS-PRES.*" >/dev/null; then
+    plugin_path=$pres_build${plugin_path:+:$plugin_path}
+fi
+
+export ZEEK_PLUGIN_PATH=$mms_build${plugin_path:+:$plugin_path}
+exec "$zeek" "$@"

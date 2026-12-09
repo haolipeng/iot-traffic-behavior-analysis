@@ -128,6 +128,7 @@ log_pdu_json=$7
 report_mode=$8
 report_port=$9
 scripts=$source_tree/plugins/mms/scripts
+runner=$source_tree/plugins/mms/testing/Scripts/run-mms-zeek
 mkdir -- "$log_dir"
 cd "$log_dir"
 sha256sum < "$work/input.pcap" > input.sha256
@@ -202,11 +203,11 @@ fi
     git -C "$source_tree" rev-parse HEAD
     "$zeek" --version
     sha256sum -- "$zeek"
-    "$zeek" -N OSS::MMS
-    printf 'command='; printf '%q ' "$zeek" "${args[@]}"; printf '\n'
+    "$runner" "$zeek" -N OSS::MMS
+    printf 'command='; printf '%q ' "$runner" "$zeek" "${args[@]}"; printf '\n'
 } > environment.txt
 zeek_rc=0
-strace -f -qq -s 4096 -e trace=openat -o "$work/opens" "$zeek" "${args[@]}" > engine.log 2>&1 || zeek_rc=$?
+strace -f -qq -s 4096 -e trace=openat -o "$work/opens" "$runner" "$zeek" "${args[@]}" > engine.log 2>&1 || zeek_rc=$?
 printf '%s\n' "$zeek_rc" > engine.exit
 if (( zeek_rc )); then
     cat engine.log >&2
