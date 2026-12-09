@@ -92,6 +92,8 @@ function publish_pdu(c: connection, direction: string, pdu: MMSpdu, pdu_seq: cou
                 metadata$file_request = request;
             if (request?$read)
                 metadata$read_request = request$read;
+            else if (request?$readJournal)
+                metadata$read_journal_request = request$readJournal;
             else if (request?$write)
                 metadata$write_request = request$write;
             else if (request?$getNameList)
@@ -118,6 +120,8 @@ function publish_pdu(c: connection, direction: string, pdu: MMSpdu, pdu_seq: cou
         if (pdu?$name_list_response)
             metadata$name_list_response = pdu$name_list_response;
         local response = pdu$confirmed_ResponsePDU$confirmedServiceResponse;
+        if (log_pdu && response?$readJournal)
+            metadata$read_journal_response = response$readJournal;
         if (log_pdu && metadata$service in file_pdu_services)
             metadata$file_response = response;
         if (pdu?$var_attributes_response) {

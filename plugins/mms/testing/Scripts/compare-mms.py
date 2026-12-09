@@ -291,7 +291,8 @@ if __name__ == "__main__":
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--all-services", action="store_true",
                            help="compare every named service observed on either side of the JSON replay")
-    selection.add_argument("--service", choices=("read", "write", "information_report", "get_name_list", *ATTRIBUTE_SERVICES, *DOMAIN_SERVICES, *FILE_SERVICES),
+    selection.add_argument("--service", choices=("read", "write", "read_journal", "information_report",
+                                                  "get_name_list", *ATTRIBUTE_SERVICES, *DOMAIN_SERVICES, *FILE_SERVICES),
                         action="append",
                         help="compare only this service (repeatable, defaults to Read and InformationReport)")
     args = parser.parse_args()

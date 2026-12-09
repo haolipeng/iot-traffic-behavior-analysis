@@ -68,7 +68,6 @@ event zeek_init() {
     local info_pdu: Unconfirmed_PDU = [$unconfirmedService=choice];
     event mms_pdu(first, F, [$unconfirmed_PDU=info_pdu]);
 
-    local journal: ReadJournal_Response = [$listOfJournalEntry=vector(), $moreFollows=F];
-    local response: Confirmed_ResponsePDU = [$invokeID=0, $confirmedServiceResponse=[$readJournal=journal]];
+    local response: Confirmed_ResponsePDU = [$invokeID=0, $confirmedServiceResponse=[$defineNamedType=T]];
     event mms_pdu(first, F, [$confirmed_ResponsePDU=response]);
 }
