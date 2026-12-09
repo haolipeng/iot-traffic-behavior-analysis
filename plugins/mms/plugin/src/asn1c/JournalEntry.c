@@ -7,6 +7,24 @@
 
 #include "JournalEntry.h"
 
+/* ApplicationReference is explicitly tagged. Keep its original SEQUENCE
+ * encoding, including the header, for the record and JSON projections. */
+static int
+originating_application_constraint(asn_TYPE_descriptor_t *td, const void *sptr,
+        asn_app_constraint_failed_f *ctfailcb, void *app_key) {
+    const ANY_t *reference = sptr;
+    if (reference && reference->buf && reference->size >= 2 && reference->buf[0] == 0x30) {
+        ber_tlv_len_t length;
+        const size_t remaining = reference->size - 1;
+        const ssize_t header = ber_fetch_length(1, reference->buf + 1, remaining, &length);
+        if (header > 0 && length >= 0 && (size_t)length == remaining - (size_t)header)
+            return 0;
+    }
+
+    ASN__CTFAIL(app_key, td, sptr, "%s: expected one ApplicationReference SEQUENCE", td->name);
+    return -1;
+}
+
 static asn_TYPE_member_t asn_MBR_JournalEntry_1[] = {
 	{ ATF_NOFLAGS, 0, offsetof(struct JournalEntry, entryIdentifier),
 		(ASN_TAG_CLASS_CONTEXT | (0 << 2)),
@@ -17,6 +35,14 @@ static asn_TYPE_member_t asn_MBR_JournalEntry_1[] = {
 		0,
 		"entryIdentifier"
 		},
+	{ ATF_NOFLAGS, 0, offsetof(struct JournalEntry, originatingApplication),
+        (ASN_TAG_CLASS_CONTEXT | (1 << 2)),
+        +1, /* EXPLICIT tag at current level */
+        &asn_DEF_ANY,
+        originating_application_constraint,
+        0, 0,
+        "originatingApplication"
+        },
 	{ ATF_NOFLAGS, 0, offsetof(struct JournalEntry, entryContent),
 		(ASN_TAG_CLASS_CONTEXT | (2 << 2)),
 		-1,	/* IMPLICIT tag at current level */
@@ -32,13 +58,14 @@ static const ber_tlv_tag_t asn_DEF_JournalEntry_tags_1[] = {
 };
 static const asn_TYPE_tag2member_t asn_MAP_JournalEntry_tag2el_1[] = {
     { (ASN_TAG_CLASS_CONTEXT | (0 << 2)), 0, 0, 0 }, /* entryIdentifier */
-    { (ASN_TAG_CLASS_CONTEXT | (2 << 2)), 1, 0, 0 } /* entryContent */
+    { (ASN_TAG_CLASS_CONTEXT | (1 << 2)), 1, 0, 0 }, /* originatingApplication */
+    { (ASN_TAG_CLASS_CONTEXT | (2 << 2)), 2, 0, 0 } /* entryContent */
 };
 static asn_SEQUENCE_specifics_t asn_SPC_JournalEntry_specs_1 = {
 	sizeof(struct JournalEntry),
 	offsetof(struct JournalEntry, _asn_ctx),
 	asn_MAP_JournalEntry_tag2el_1,
-	2,	/* Count of tags in the map */
+	3,	/* Count of tags in the map */
 	0, 0, 0,	/* Optional elements (not needed) */
 	-1,	/* Start extensions */
 	-1	/* Stop extensions */
@@ -63,7 +90,7 @@ asn_TYPE_descriptor_t asn_DEF_JournalEntry = {
 		/sizeof(asn_DEF_JournalEntry_tags_1[0]), /* 1 */
 	0,	/* No PER visible constraints */
 	asn_MBR_JournalEntry_1,
-	2,	/* Elements count */
+	3,	/* Elements count */
 	&asn_SPC_JournalEntry_specs_1	/* Additional specs */
 };
 

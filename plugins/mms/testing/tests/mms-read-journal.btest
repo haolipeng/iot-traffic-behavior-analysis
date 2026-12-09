@@ -1,0 +1,106 @@
+# @TEST-DOC: Decode and log ReadJournal optionals, entry kinds, pagination and retention limits.
+# @TEST-EXEC: python3 "%DIR/../Scripts/generate-read-journal-fixtures.py" "$TRACES/report-bit-string-padding.pcap" .
+# @TEST-EXEC: sh -eu native.sh "%DIR/../../build/test-parser"
+# @TEST-EXEC: run-mms-zeek zeek -C -r read-journal.pcap local "$PACKAGE" mms::log_pdu=T
+# @TEST-EXEC: python3 check.py mms_pdu.log
+# @TEST-EXEC: grep -Eq 'mms_(constraint|parse)_error' weird.log
+
+# @TEST-START-FILE native.sh
+for pdu in valid-*.ber; do
+    "$1" -iber -otext -c "$pdu" > "${pdu%.ber}.txt" 2>&1 || {
+        cat "${pdu%.ber}.txt" >&2
+        exit 1
+    }
+done
+for pdu in invalid-*.ber; do
+    if "$1" -iber -otext -c "$pdu" > "${pdu%.ber}.txt" 2>&1; then
+        echo "Unexpectedly decoded $pdu" >&2
+        exit 1
+    else
+        status=$?
+        if [ "$status" -ne 65 ]; then
+            cat "${pdu%.ber}.txt" >&2
+            exit "$status"
+        fi
+    fi
+done
+# @TEST-END-FILE
+
+# @TEST-START-FILE check.py
+import json
+import sys
+
+with open(sys.argv[1]) as source:
+    pdus = [json.loads(line) for line in source]
+
+def by_direction(direction, expected_ids):
+    field = "read_journal_" + direction
+    rows = [pdu for pdu in pdus if pdu.get("service") == "read_journal"
+            and pdu["pdu_type"] == "confirmed_" + direction]
+    assert [row["invoke_id"] for row in rows] == expected_ids, rows
+    return {row["invoke_id"]: row[field] for row in rows}
+
+requests = by_direction("request", [1, 2, 3, 4, 7])
+responses = by_direction("response", [1, 2, 3, 4, 5, 6, 10])
+journal = {"scope": "vmd_specific", "item": "FixtureJournal"}
+time4 = {"type": "binary-time", "value_hex": "000003e8", "milliseconds": 1000,
+         "time": "00:00:01.000"}
+time6 = {"type": "binary-time", "value_hex": "000007d00002", "milliseconds": 2000,
+         "time": "00:00:02.000", "days_since_epoch": 2, "date": "1984-01-03",
+         "timestamp": "1984-01-03T00:00:02.000"}
+query_tags = [f"q{i:02}" for i in range(64)]
+assert requests[1] == {"journal_name": journal, "variables": []}, requests[1]
+assert requests[2] == {"journal_name": journal, "range_start": {"starting_time": time4},
+                       "range_stop": {"ending_time": time6}, "variables": query_tags}, requests[2]
+assert requests[3] == {"journal_name": journal, "range_start": {"starting_entry_hex": "0abc"},
+                       "range_stop": {"number_of_entries": -2}, "variables": query_tags,
+                       "entry_to_start_after": {"time": time6, "entry_identifier_hex": "1234"},
+                       "truncated": True}, requests[3]
+assert requests[4] == requests[7] == {"journal_name": journal}, requests[4]
+
+assert responses[1] == {"entries": [], "entry_count": 0, "more_follows": True, "truncated": False}, responses[1]
+for invoke, entry_count, truncated in [(2, 64, False), (3, 64, True), (4, 1, True),
+                                       (5, 1, True), (6, 4, False), (10, 1, True)]:
+    page = responses[invoke]
+    assert page["entry_count"] == len(page["entries"]) == entry_count, page
+    assert page["more_follows"] is False and page["truncated"] is truncated, page
+for invoke in [2, 3]:
+    assert [entry["entry_identifier_hex"] for entry in responses[invoke]["entries"]] == [
+        f"{i:02x}" for i in range(64)]
+
+for invoke in [2, 4]:
+    entry = responses[invoke]["entries"][0]
+    assert entry["originating_application_hex"] == "3000", entry
+    assert entry["form"] == "data" and "event" not in entry, entry
+    assert entry["occurrence_time"] == (time6 if invoke == 2 else time4), entry
+    assert entry["variables"] == [
+        {"tag": f"v{i:02}", "data": {"type": "integer", "value": i}} for i in range(64)], entry
+
+nested = responses[5]["entries"][0]["variables"][0]["data"]
+for depth in range(14):
+    assert nested["type"] == "array" and nested["truncated"] is True, nested
+    if depth < 13:
+        assert len(nested["children"]) == 1, nested
+        nested = nested["children"][0]
+assert nested["children"] == [], nested
+wide = responses[10]["entries"][0]["variables"][0]["data"]
+assert wide["type"] == "array" and wide["truncated"] is True
+assert len(wide["children"]) == 4095 and wide["children"][-1] == {
+    "type": "boolean", "index": 4094, "value": False}
+first_data, second_data, event, annotation = responses[6]["entries"]
+assert first_data["variables"] == [{"tag": "first", "data": {"type": "boolean", "value": False}}]
+assert second_data["variables"] == [{"tag": "second", "data": {"type": "integer", "value": 4}}]
+assert event == {"entry_identifier_hex": "ab", "originating_application_hex": "3005a00306012a",
+                 "occurrence_time": time4, "form": "data", "variables": [],
+                 "event": {"name": {"scope": "vmd_specific", "item": "FixtureEvent"},
+                           "condition_state": 2}}, event
+assert annotation == {"entry_identifier_hex": "cd", "originating_application_hex": "3000",
+                      "occurrence_time": time4, "form": "annotation", "annotation": "maintenance"}, annotation
+
+request, error = [row for row in pdus if row.get("invoke_id") == 7]
+assert error["pdu_type"] == "confirmed_error", error
+assert (error["error_class"], error["error_code"]) == ("access", "object-non-existent"), error
+assert error["call_status"] == "matched" and error["request_service"] == "read_journal", error
+assert error["request_pdu_seq"] == request["pdu_seq"] and error["uid"] == request["uid"], error
+assert not [row for row in pdus if row.get("invoke_id") in (8, 9)]
+# @TEST-END-FILE

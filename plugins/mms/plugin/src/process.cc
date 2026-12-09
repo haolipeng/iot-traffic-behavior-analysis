@@ -7881,7 +7881,7 @@ process_ReadJournal_Request(const ReadJournal_Request_t *src) {
       container->AssignField("listOfVariables", res);
     }
 
-    {
+    if (src->entryToStartAfter) {
       const auto _new_src = ptr(src->entryToStartAfter);
       const auto src = _new_src;
 
@@ -7972,6 +7972,8 @@ IntrusivePtr<Val> process_JournalEntry(const JournalEntry_t *src) {
       const auto res = convert(src);
       container->AssignField("entryIdentifier", res);
     }
+
+    container->AssignField("originatingApplication", convert(&src->originatingApplication));
 
     {
       const auto _new_src = ptr(src->entryContent);

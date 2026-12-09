@@ -102,6 +102,8 @@ export {
         information_report: InformationReport &optional;
         read_request: Read_Request &optional;
         read_response: Read_Response &optional;
+        read_journal_request: ReadJournal_Request &optional;
+        read_journal_response: ReadJournal_Response &optional;
         write_request: Write_Request &optional;
         write_response: Write_Response &optional;
         name_list_request: GetNameList_Request &optional;
@@ -301,6 +303,7 @@ const service_names: table[string] of string = {
     ["getProgramInvocationAttributes"] = "get_program_invocation_attributes",
     ["obtainFile"] = "obtain_file",
     ["getAlarmSummary"] = "get_alarm_summary",
+    ["readJournal"] = "read_journal",
     ["getCapabilityList"] = "get_capability_list",
     ["fileOpen"] = "file_open",
     ["fileRead"] = "file_read",

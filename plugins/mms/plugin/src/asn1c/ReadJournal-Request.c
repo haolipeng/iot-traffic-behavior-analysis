@@ -238,7 +238,7 @@ static asn_TYPE_member_t asn_MBR_ReadJournal_Request_1[] = {
 		0,
 		"journalName"
 		},
-	{ ATF_POINTER, 3, offsetof(struct ReadJournal_Request, rangeStartSpecification),
+	{ ATF_POINTER, 4, offsetof(struct ReadJournal_Request, rangeStartSpecification),
 		(ASN_TAG_CLASS_CONTEXT | (1 << 2)),
 		+1,	/* EXPLICIT tag at current level */
 		&asn_DEF_rangeStartSpecification_3,
@@ -247,7 +247,7 @@ static asn_TYPE_member_t asn_MBR_ReadJournal_Request_1[] = {
 		0,
 		"rangeStartSpecification"
 		},
-	{ ATF_POINTER, 2, offsetof(struct ReadJournal_Request, rangeStopSpecification),
+	{ ATF_POINTER, 3, offsetof(struct ReadJournal_Request, rangeStopSpecification),
 		(ASN_TAG_CLASS_CONTEXT | (2 << 2)),
 		+1,	/* EXPLICIT tag at current level */
 		&asn_DEF_rangeStopSpecification_6,
@@ -256,7 +256,7 @@ static asn_TYPE_member_t asn_MBR_ReadJournal_Request_1[] = {
 		0,
 		"rangeStopSpecification"
 		},
-	{ ATF_POINTER, 1, offsetof(struct ReadJournal_Request, listOfVariables),
+	{ ATF_POINTER, 2, offsetof(struct ReadJournal_Request, listOfVariables),
 		(ASN_TAG_CLASS_CONTEXT | (4 << 2)),
 		0,
 		&asn_DEF_listOfVariables_9,
@@ -265,7 +265,7 @@ static asn_TYPE_member_t asn_MBR_ReadJournal_Request_1[] = {
 		0,
 		"listOfVariables"
 		},
-	{ ATF_NOFLAGS, 0, offsetof(struct ReadJournal_Request, entryToStartAfter),
+	{ ATF_POINTER, 1, offsetof(struct ReadJournal_Request, entryToStartAfter),
 		(ASN_TAG_CLASS_CONTEXT | (5 << 2)),
 		0,
 		&asn_DEF_entryToStartAfter_11,

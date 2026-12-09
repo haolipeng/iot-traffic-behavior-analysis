@@ -883,7 +883,7 @@ export {
     entryToStartAfter: record {
       timeSpecification: TimeOfDay;
       entrySpecification: string;
-    };
+    } &optional;
   };
 
   type EntryContent: record {
@@ -1333,6 +1333,7 @@ export {
 
   type JournalEntry: record {
     entryIdentifier: string;
+    originatingApplication: string;
     entryContent: EntryContent;
   };
 
