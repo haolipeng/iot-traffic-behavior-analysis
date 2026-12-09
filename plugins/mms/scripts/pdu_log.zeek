@@ -5,11 +5,6 @@
 module mms;
 
 export {
-    redef enum Log::ID += { LOG_PDU };
-
-    ## Opt in to the new per-PDU format while service projections are ported.
-    const log_pdu_json = F &redef;
-
     type EveFileEntry: record {
         file_name: string;
         file_size: count;
@@ -17,17 +12,17 @@ export {
     };
 
     type PDURecord: record {
-        ts:        time    &log;
-        uid:       string  &log;
-        id:        conn_id &log;
-        pdu_seq:   count   &log;
-        direction: string  &log;
-        pdu_type:  string  &log;
-        service:   string  &log &optional;
-        invoke_id: int     &log &optional;
-        call_status:     string &log &optional;
-        request_service: string &log &optional;
-        request_pdu_seq: count  &log &optional;
+        ts:        time;
+        uid:       string;
+        id:        conn_id;
+        pdu_seq:   count;
+        direction: string;
+        pdu_type:  string;
+        service:   string &optional;
+        invoke_id: int &optional;
+        call_status:     string &optional;
+        request_service: string &optional;
+        request_pdu_seq: count &optional;
         error_class: string &optional;
         error_code: string &optional;
         local_detail: int &optional;
@@ -36,17 +31,11 @@ export {
         data_structure_nesting_level: int &optional;
         version_number: int &optional;
         supported_services: string &optional;
-        result_count:    count  &log &optional;
-        result_statuses: vector of string &log &optional;
-        truncated:       bool   &log &optional;
-        original_count:  count  &log &optional;
-        truncation_reason: string &log &optional;
-        write_items: string &log &optional;
-        write_results: string &log &optional;
-        write_variable_list: string &log &optional;
-        write_item_count_mismatch: bool &log &optional;
-        name_list_request: string &log &optional;
-        name_list_response: string &log &optional;
+        result_count:    count &optional;
+        truncated:       bool &optional;
+        original_count:  count &optional;
+        truncation_reason: string &optional;
+        write_item_count_mismatch: bool &optional;
         object_class: string &optional;
         object_scope: string &optional;
         domain: string &optional;
@@ -100,8 +89,6 @@ export {
         iec61850_report: EveReport &optional;
         variable_access_unsupported_tag: count &optional;
     };
-
-    global log_mms_pdu: event(rec: PDURecord);
 }
 
 function eve_confirmed_error(error: ServiceError, rec: PDURecord) {
@@ -379,14 +366,16 @@ function eve_information_report(info: InformationReport, rec: PDURecord) {
 
 global pdu_json_file: file;
 
+event zeek_done() &priority=-5 {
+    if (log_pdu)
+        close(pdu_json_file);
+}
+
 event zeek_init() &priority=5 {
-    if (log_pdu && log_pdu_json) {
+    if (log_pdu) {
         pdu_json_file = open_for_append("mms_pdu.log");
         enable_raw_output(pdu_json_file);
     }
-    else if (log_pdu)
-        Log::create_stream(LOG_PDU, [$columns=PDURecord, $ev=log_mms_pdu, $path="mms_pdu",
-                                     $max_field_string_bytes=4194304, $max_total_string_bytes=6291456]);
 }
 
 event pdu_decoded(c: connection, direction: string, pdu_seq: count, ts: time,
@@ -405,80 +394,60 @@ event pdu_decoded(c: connection, direction: string, pdu_seq: count, ts: time,
         rec$request_service = metadata$request_service;
     if (metadata?$request_pdu_seq)
         rec$request_pdu_seq = metadata$request_pdu_seq;
-    if (metadata?$result_count && (!log_pdu_json || metadata$service != "write"))
+    if (metadata?$result_count && metadata$service != "write")
         rec$result_count = metadata$result_count;
-    if (!log_pdu_json && metadata?$result_statuses)
-        rec$result_statuses = metadata$result_statuses;
     if (metadata?$truncated)
         rec$truncated = metadata$truncated;
     if (metadata?$original_count)
         rec$original_count = metadata$original_count;
     if (metadata?$truncation_reason)
         rec$truncation_reason = metadata$truncation_reason;
-    if (log_pdu_json) {
-        if (metadata?$confirmed_error)
-            eve_confirmed_error(metadata$confirmed_error, rec);
-        eve_initiate_fields(metadata, rec);
-        if (metadata?$read_request) {
-            local variables = eve_read_variables(metadata$read_request);
-            if (|variables| > 0)
-                rec$variables = variables;
-        }
-        if (metadata?$read_response)
-            rec$results = eve_access_results(metadata$read_response$listOfAccessResult, rec$result_count);
-        if (metadata?$domain_name)
-            rec$domain_name = metadata$domain_name;
-        if (metadata?$domain_capabilities) {
-            rec$domain_capabilities = metadata$domain_capabilities;
-            rec$domain_sharable = metadata$domain_sharable;
-        }
-        if (metadata?$domain_data_length) {
-            rec$domain_data_length = metadata$domain_data_length;
-            rec$domain_more_follows = metadata$domain_more_follows;
-        }
-        if (metadata?$write_request) {
-            local projection = eve_write_request(metadata$write_request);
-            if (|projection$items| > 0)
-                rec$_write_items = projection$items;
-            if (projection$count_mismatch)
-                rec$write_item_count_mismatch = T;
-        }
-        if (metadata?$write_response) {
-            local write_results = eve_write_results(metadata$write_response);
-            if (|write_results| > 0)
-                rec$_write_results = write_results;
-        }
-        eve_name_list_fields(metadata, rec);
-        eve_attribute_fields(metadata, rec);
-        if (metadata?$file_request)
-            eve_file_request(metadata$file_request, rec);
-        if (metadata?$file_response)
-            eve_file_response(metadata$file_response, rec);
-        if (metadata?$obtain_source_server) {
-            rec$file_source_server_present = T;
-            rec$file_source_server_raw = string_to_ascii_hex(metadata$obtain_source_server);
-        }
-        if (log_pdu_information_report && metadata?$information_report) {
-            eve_information_report(metadata$information_report, rec);
-            if (metadata?$report_unsupported_access)
-                rec$variable_access_unsupported_tag = metadata$report_unsupported_access;
-        }
-        print pdu_json_file, to_json(rec) + "\n";
-        return;
+    if (metadata?$confirmed_error)
+        eve_confirmed_error(metadata$confirmed_error, rec);
+    eve_initiate_fields(metadata, rec);
+    if (metadata?$read_request) {
+        local variables = eve_read_variables(metadata$read_request);
+        if (|variables| > 0)
+            rec$variables = variables;
+    }
+    if (metadata?$read_response)
+        rec$results = eve_access_results(metadata$read_response$listOfAccessResult, rec$result_count);
+    if (metadata?$domain_name)
+        rec$domain_name = metadata$domain_name;
+    if (metadata?$domain_capabilities) {
+        rec$domain_capabilities = metadata$domain_capabilities;
+        rec$domain_sharable = metadata$domain_sharable;
+    }
+    if (metadata?$domain_data_length) {
+        rec$domain_data_length = metadata$domain_data_length;
+        rec$domain_more_follows = metadata$domain_more_follows;
     }
     if (metadata?$write_request) {
-        local write_view = project_write_request(metadata$write_request);
-        rec$write_items = write_view$items;
-        if (write_view?$variable_list)
-            rec$write_variable_list = write_view$variable_list;
-        if (write_view$count_mismatch)
+        local projection = eve_write_request(metadata$write_request);
+        if (|projection$items| > 0)
+            rec$_write_items = projection$items;
+        if (projection$count_mismatch)
             rec$write_item_count_mismatch = T;
     }
-    if (metadata?$write_response)
-        rec$write_results = project_write_response(metadata$write_response);
-    if (metadata?$name_list_request)
-        rec$name_list_request = to_json(project_name_list_request(metadata$name_list_request));
-    if (metadata?$name_list_response)
-        rec$name_list_response = to_json(metadata$name_list_response);
-    Log::write(LOG_PDU, rec);
+    if (metadata?$write_response) {
+        local write_results = eve_write_results(metadata$write_response);
+        if (|write_results| > 0)
+            rec$_write_results = write_results;
+    }
+    eve_name_list_fields(metadata, rec);
+    eve_attribute_fields(metadata, rec);
+    if (metadata?$file_request)
+        eve_file_request(metadata$file_request, rec);
+    if (metadata?$file_response)
+        eve_file_response(metadata$file_response, rec);
+    if (metadata?$obtain_source_server) {
+        rec$file_source_server_present = T;
+        rec$file_source_server_raw = string_to_ascii_hex(metadata$obtain_source_server);
+    }
+    if (log_pdu_information_report && metadata?$information_report) {
+        eve_information_report(metadata$information_report, rec);
+        if (metadata?$report_unsupported_access)
+            rec$variable_access_unsupported_tag = metadata$report_unsupported_access;
+    }
+    print pdu_json_file, to_json(rec) + "\n";
 }

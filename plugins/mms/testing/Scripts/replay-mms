@@ -10,10 +10,18 @@ Usage:
 Options:
   --mms-report-port PORT
   --mms-report-mode off|summary|detail
-  --log-pdu | --log-pdu-json
+  --log-pdu-json
 USAGE
     exit 2
 }
+
+# Reject the removed flag before resolving paths or starting either engine.
+for arg in "$@"; do
+    if [[ $arg == --log-pdu ]]; then
+        echo "replay-mms: --log-pdu was removed; use --log-pdu-json" >&2
+        exit 2
+    fi
+done
 
 local_replay=false
 if [[ ${1:-} == --local ]]; then
@@ -47,7 +55,6 @@ report_settings=()
 report_mode=
 report_port=
 log_pdu=F
-log_pdu_json=F
 while (( $# )); do
     case $1 in
         --mms-report-port)
@@ -65,18 +72,13 @@ while (( $# )); do
             ;;
         --log-pdu-json)
             log_pdu=T
-            log_pdu_json=T
-            shift
-            ;;
-        --log-pdu)
-            log_pdu=T
             shift
             ;;
         *) usage ;;
     esac
 done
 source_report_mode=$report_mode
-if [[ $log_pdu_json == T && -z $source_report_mode ]]; then
+if [[ $log_pdu == T && -z $source_report_mode ]]; then
     source_report_mode=summary
 fi
 if [[ -n $source_report_mode ]]; then
@@ -124,9 +126,8 @@ zeek=$(realpath -e -- "$3")
 expected_sha=$4
 log_dir=$5
 log_pdu=$6
-log_pdu_json=$7
-report_mode=$8
-report_port=$9
+report_mode=$7
+report_port=$8
 scripts=$source_tree/plugins/mms/scripts
 runner=$source_tree/plugins/mms/testing/Scripts/run-mms-zeek
 mkdir -- "$log_dir"
@@ -135,47 +136,40 @@ sha256sum < "$work/input.pcap" > input.sha256
 [[ $(cat input.sha256) == "$expected_sha" ]] || { echo "Zeek input SHA-256 mismatch" >&2; exit 1; }
 [[ -r $scripts/__load__.zeek ]] || { echo "Missing MMS log scripts: $scripts/__load__.zeek" >&2; exit 1; }
 cat > count-pdus.zeek <<'OBSERVER'
+type ReplayMmsPdu: record {
+    seq: count;
+    ts: time;
+    uid: string;
+    orig_h: addr;
+    orig_p: count;
+    resp_h: addr;
+    resp_p: count;
+    is_orig: bool;
+    pdu_type: string;
+    service: string;
+    invoke_id: int &optional;
+};
+
 global replay_mms_count: count = 0;
 global replay_mms_pdus: file;
 
 event zeek_init() {
-    replay_mms_pdus = open("mms-pdus.tsv");
+    replay_mms_pdus = open("mms-pdus.jsonl");
     enable_raw_output(replay_mms_pdus);
-    print replay_mms_pdus, "seq\tts\tuid\torig_h\torig_p\tresp_h\tresp_p\tis_orig\tpdu_type\tservice\tinvoke_id\n";
 }
 
 event mms::mms_pdu(c: connection, is_orig: bool, apdu: mms::MMSpdu) {
     ++replay_mms_count;
-@ifdef ( mms::service_metadata )
     local metadata = mms::service_metadata(apdu);
-    local kind = metadata$pdu_type;
-    local service = metadata$service;
-    local invoke = metadata?$invoke_id ? fmt("%d", metadata$invoke_id) : "-";
-@else
-    # Keep Read/InformationReport replay usable against existing installations.
-    local kind = "other";
-    local service = "-";
-    local invoke = "-";
-    if (apdu?$confirmed_RequestPDU) {
-        kind = "confirmed_request";
-        invoke = fmt("%d", apdu$confirmed_RequestPDU$invokeID);
-        if (apdu$confirmed_RequestPDU$confirmedServiceRequest?$read)
-            service = "read";
-    } else if (apdu?$confirmed_ResponsePDU) {
-        kind = "confirmed_response";
-        invoke = fmt("%d", apdu$confirmed_ResponsePDU$invokeID);
-        if (apdu$confirmed_ResponsePDU$confirmedServiceResponse?$read)
-            service = "read";
-    } else if (apdu?$unconfirmed_PDU) {
-        kind = "unconfirmed";
-        if (apdu$unconfirmed_PDU$unconfirmedService?$informationReport)
-            service = "information_report";
-    }
-@endif
-    print replay_mms_pdus, fmt("%d\t%.6f\t%s\t%s\t%d\t%s\t%d\t%s\t%s\t%s\t%s\n",
-        replay_mms_count, time_to_double(network_time()), c$uid,
-        c$id$orig_h, port_to_count(c$id$orig_p), c$id$resp_h, port_to_count(c$id$resp_p),
-        is_orig, kind, service, invoke);
+    local row: ReplayMmsPdu = [
+        $seq=replay_mms_count, $ts=network_time(), $uid=c$uid,
+        $orig_h=c$id$orig_h, $orig_p=port_to_count(c$id$orig_p),
+        $resp_h=c$id$resp_h, $resp_p=port_to_count(c$id$resp_p),
+        $is_orig=is_orig, $pdu_type=metadata$pdu_type, $service=metadata$service
+    ];
+    if (metadata?$invoke_id)
+        row$invoke_id = metadata$invoke_id;
+    print replay_mms_pdus, to_json(row) + "\n";
 }
 
 event zeek_done() {
@@ -183,15 +177,12 @@ event zeek_done() {
     print fmt("mms_pdu_count=%d", replay_mms_count);
 }
 OBSERVER
-if [[ $log_pdu_json == T && -n $report_port ]]; then
+if [[ -n $report_port ]]; then
     printf 'event zeek_init() { Analyzer::register_for_port(Analyzer::ANALYZER_TPKT, %s/tcp); }\n' "$report_port" >> count-pdus.zeek
 fi
 args=(-C -r "$work/input.pcap" local "$scripts" policy/misc/loaded-scripts "$PWD/count-pdus.zeek" LogAscii::use_json=F)
 if [[ $log_pdu == T ]]; then
     args+=(mms::log_pdu=T)
-fi
-if [[ $log_pdu_json == T ]]; then
-    args+=(mms::log_pdu_json=T)
     case "$report_mode" in
         off) args+=(mms::log_pdu_information_report=F) ;;
         summary) args+=(mms::log_pdu_information_report=T mms::log_pdu_information_report_values=F) ;;
@@ -227,7 +218,7 @@ ZEEK_HOST
 input_sha=$(cat input.sha256)
 if "$local_replay"; then
     run_zeek bash -s -- "$out" "$zeek_tree" "$zeek_bin" "$input_sha" "$out/zeek" \
-        "$log_pdu" "$log_pdu_json" "$report_mode" "$report_port"
+        "$log_pdu" "$report_mode" "$report_port"
     echo "Replay saved to $out"
     exit
 fi
@@ -240,7 +231,7 @@ scp -q -o BatchMode=yes -- "$out/input.pcap" "$host:$remote/input.pcap"
 
 # SSH passes a command string to the remote login shell. Quote each Bash argument.
 remote_cmd=$(printf '%q ' bash -s -- "$remote" "$zeek_tree" "$zeek_bin" "$input_sha" "$remote/logs" \
-    "$log_pdu" "$log_pdu_json" "$report_mode" "$report_port")
+    "$log_pdu" "$report_mode" "$report_port")
 rc=0
 run_zeek "${ssh_cmd[@]}" "$remote_cmd" || rc=$?
 

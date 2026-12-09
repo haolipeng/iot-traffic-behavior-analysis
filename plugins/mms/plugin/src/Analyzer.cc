@@ -301,8 +301,8 @@ void Analyzer::DeliverPacket(int len, const u_char* data, bool orig, uint64_t, c
     if (decoded.code != RC_OK && len > 0) {
         const std::string_view bytes{reinterpret_cast<const char*>(data), static_cast<size_t>(len)};
         auto normalized = normalize_constructed_service(bytes);
-        const auto& json = id::find("mms::log_pdu_json");
-        if (normalized.empty() && json && json->GetVal() && json->GetVal()->AsBool()) {
+        const auto& log_pdu = id::find("mms::log_pdu");
+        if (normalized.empty() && log_pdu && log_pdu->GetVal() && log_pdu->GetVal()->AsBool()) {
             repair = repair_json_projection(bytes);
             if (repair)
                 normalized = std::move(repair->payload);

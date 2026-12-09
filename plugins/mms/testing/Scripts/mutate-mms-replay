@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""Copy an archived replay and make one of the comparator's test edits."""
+
+import json
+from pathlib import Path
+import shutil
+import sys
+
+
+def load(path):
+    return [json.loads(line) for line in path.read_text().splitlines()]
+
+
+def save(path, rows):
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+
+
+def edit_payload(rows, variant):
+    kind = "get_named_variable_list_attributes" if variant in ("missing-list", "empty-list") else "read"
+    row = next(row for row in rows
+               if row.get("service") == kind and row["pdu_type"] == "confirmed_response")
+    if variant == "reorder":
+        row["results"].reverse()
+    elif variant == "drop":
+        row["results"].pop()
+    elif variant == "string":
+        row["results"][0]["data"]["value"] = "1234.5"
+    elif variant == "truncated":
+        row["truncated"] = True
+    elif variant == "wrong-sequence":
+        row["request_pdu_seq"] = 999
+    elif variant == "missing-list":
+        del row["variables"]
+    elif variant == "empty-list":
+        row.update(variables=[], variable_count=0)
+
+
+def main(variant, source, destination):
+    shutil.copytree(source, destination)
+    zeek = Path(destination) / "zeek"
+    observation = zeek / "mms-pdus.jsonl"
+    log = zeek / "mms_pdu.log"
+    if variant in ("json-read", "reorder", "drop", "string", "truncated", "wrong-sequence",
+                   "missing-list", "empty-list"):
+        if variant == "json-read":
+            for name in ("mms_var_access.log", "mms_varlist_access.log"):
+                (zeek / name).unlink(missing_ok=True)
+            return
+        rows = load(log)
+        edit_payload(rows, variant)
+        save(log, rows)
+    elif variant == "missing-pdu":
+        save(log, load(log)[:-1])
+    elif variant == "missing-log":
+        log.unlink()
+    elif variant == "missing-observation":
+        observation.unlink()
+    elif variant == "extra-pdu":
+        rows = load(log)
+        save(log, rows + [rows[-1]])
+    elif variant == "duplicate":
+        rows, seen = load(log), load(observation)
+        index = next(i for i, row in enumerate(rows)
+                     if row.get("service") == "read" and row["pdu_type"] == "confirmed_response")
+        repeated = rows[index]
+        uid = repeated["uid"]
+        last_seq = max(row["pdu_seq"] for row in rows if row["uid"] == uid)
+        save(log, rows + [dict(repeated, pdu_seq=last_seq + 1)])
+        save(observation, seen + [dict(seen[index], seq=len(seen) + 1)])
+        (zeek / "engine.log").write_text(f"mms_pdu_count={len(seen) + 1}\n")
+    elif variant == "wrong-count":
+        save(log, load(log)[:-1])
+        save(observation, load(observation)[:-1])
+    elif variant == "wrong-direction-type":
+        rows = load(observation)
+        rows[0]["is_orig"] = "T"
+        save(observation, rows)
+    elif variant == "missing-uid":
+        rows = load(log)
+        del rows[0]["uid"]
+        save(log, rows)
+    elif variant == "malformed":
+        observation.write_text("{\n")
+    elif variant == "nonobject":
+        observation.write_text("[]\n")
+    elif variant == "wrong-invoke":
+        rows = load(log)
+        row = next(row for row in rows if "invoke_id" in row)
+        row["invoke_id"] += 1
+        save(log, rows)
+    elif variant == "wrong-invoke-type":
+        rows = load(log)
+        next(row for row in rows if "invoke_id" in row)["invoke_id"] = "1"
+        save(log, rows)
+    elif variant == "legacy":
+        observation.unlink()
+        (zeek / "mms-pdus.tsv").write_text("seq\tts\tuid\n")
+    elif variant == "legacy-log":
+        log.write_text("#separator \\x09\n")
+    elif variant == "timestamps":
+        rows = load(log)
+        for row in rows:
+            row["ts"] = 1
+        save(log, rows)
+    else:
+        raise ValueError(f"unknown replay edit {variant}")
+
+
+if __name__ == "__main__":
+    try:
+        main(*sys.argv[1:])
+    except (OSError, ValueError, KeyError, IndexError, StopIteration) as error:
+        sys.exit(f"cannot prepare replay copy {sys.argv[1:]}: {error}")

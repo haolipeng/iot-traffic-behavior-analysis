@@ -1,7 +1,6 @@
 # @TEST-EXEC: zeek -b "$PACKAGE/../plugin/scripts/__preload__.zeek" "$PACKAGE/../plugin/scripts/events.zeek" "$PACKAGE/pdu_log.zeek" "$PACKAGE/var_access.zeek" %INPUT mms::log_pdu=T
-# @TEST-EXEC: zeek-cut pdu_type invoke_id result_count truncated original_count truncation_reason < mms_pdu.log | awk '$1=="confirmed_response"' > actual
-# @TEST-EXEC: printf 'confirmed_response\t1\t256\tF\t-\t-\nconfirmed_response\t2\t256\tT\t256\taccess_result_limit\n' > expected
-# @TEST-EXEC: diff -u expected actual
+# @TEST-EXEC: jq -se 'map(select(.pdu_type == "confirmed_response") | {invoke_id, result_count, truncated, original_count, truncation_reason}) == [{"invoke_id":1,"result_count":256,"truncated":false,"original_count":null,"truncation_reason":null},{"invoke_id":2,"result_count":256,"truncated":true,"original_count":256,"truncation_reason":"access_result_limit"}]' mms_pdu.log
+# @TEST-EXEC: jq -se 'map(select(.pdu_type == "confirmed_response" and .invoke_id == 1) | [.results[0].data, (.results[1].data | {type,milliseconds,days_since_epoch})]) == [[{"type":"utc-time","seconds":2,"fraction":66051,"quality":128},{"type":"binary-time","milliseconds":1000,"days_since_epoch":2}]]' mms_pdu.log
 # @TEST-EXEC: zeek-cut operation invoke_id object_path listindex < mms_varlist_access.log | awk '$1=="read" {key=$2; if ($3!="vmd:wire" || $4!=seen[key]++) exit 1} END {if (seen[1]!=256 || seen[2]!=256) exit 1}'
 # @TEST-EXEC: grep -F '{"type": "utc_time", "value": "0x0000000201020380"}' mms_varlist_access.log >/dev/null
 # @TEST-EXEC: grep -F '{"type": "binary_time", "value": "0x000003e80002"}' mms_varlist_access.log >/dev/null

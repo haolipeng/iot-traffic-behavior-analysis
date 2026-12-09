@@ -25,10 +25,6 @@ function control_origin_fields(category: int, identifier: string): ControlOrigin
     return [$orCat=label, $orIdent_hex=string_to_ascii_hex(identifier)];
 }
 
-function project_control_origin(category: int, identifier: string): string {
-    return to_json(control_origin_fields(category, identifier));
-}
-
 type ControlLayout: record {
     action: string &default="";
     origin_index: count &default=0;
@@ -76,35 +72,4 @@ function control_layout(name: ObjectName, data: Data): ControlLayout {
     if (has_check && !members[origin_index + 4]?$bit_string)
         return missing;
     return [$action=action, $origin_index=origin_index, $has_check=has_check];
-}
-
-function project_write_control(name: ObjectName, data: Data): string {
-    local layout = control_layout(name, data);
-    if (layout$action == "")
-        return "";
-    local members = data$structure;
-    local origin_index = layout$origin_index;
-    local origin = members[origin_index];
-    local sequence = members[origin_index + 1];
-    local test = members[origin_index + 3];
-    local fields = vector(
-        "\"action\":" + to_json(layout$action),
-        "\"ctlVal\":" + bounded_data_to_string(members[0]),
-        "\"origin\":" + project_control_origin(origin$structure[0]$integer, origin$structure[1]$octet_string),
-        "\"ctlNum\":" + to_json(sequence$unsigned),
-        "\"T\":" + bounded_data_to_string(members[origin_index + 2]),
-        "\"test\":" + to_json(test$boolean)
-    );
-    if (origin_index == 2)
-        fields[|fields|] = "\"operTm\":" + bounded_data_to_string(members[1]);
-
-    if (layout$has_check) {
-        local check = members[origin_index + 4];
-
-        # asn1c clears unused bits in the final octet during BER decoding.
-        local flags = |check$bit_string| == 0 ? 0 : bytestring_to_count(check$bit_string[0:1]);
-        fields[|fields|] = "\"check\":{\"interlockcheck\":" + to_json(flags >= 128) +
-                           ",\"synchrocheck\":" + to_json(flags % 128 >= 64) + "}";
-    }
-    return "{" + join_string_vec(fields, ",") + "}";
 }

@@ -23,7 +23,7 @@ Run from plugins/mms/testing with Zeek's bin directory and rg in PATH:
 
   make test
 
-The Zeek-only suite runs 33 tests. The dual-engine Read test uses a local copy
+The suite discovers 60 cases. Without external replay variables, 38 run and 22 skip. The dual-engine Read test uses a local copy
 of read_response_two_floats.pcap and the built Suricata checkout:
 
   MMS_READ_REPLAY_PCAP=/absolute/path/to/read_response_two_floats.pcap make test-replay
@@ -38,6 +38,9 @@ directory. Inside replay-tests.read-two-floats/ it retains:
 
   replay/input.pcap                  Capture read by both engines, one after the other
   replay/suricata/eve.json           Original EVE log
+  replay/zeek/mms-pdus.jsonl         Independent PDU observations
+  json-replay/zeek/mms_pdu.log       Per-PDU JSON Lines plugin log
+  comparison.jsonl                  Native Read request and response comparisons
   replay/zeek/mms_var_access.log     Original Zeek variable-access log
   replay/{suricata,zeek}/            Input hashes, engine logs and version/command metadata
   result.txt                        Checked SHA-256, PDU count, call ID, ordered objects and floats
@@ -53,6 +56,16 @@ Manual dual-engine replay
   Scripts/replay-mms PCAP NEW_OUTPUT SURICATA_CHECKOUT SSH_HOST ZEEK_CHECKOUT [ZEEK_BINARY]
   Scripts/check-mms-read-two-floats NEW_OUTPUT
 
+Both replay entry points write zeek/mms-pdus.jsonl. Add --log-pdu-json to
+write zeek/mms_pdu.log and compare the two files with Suricata EVE:
+
+  Scripts/compare-mms.py NEW_OUTPUT --all-services
+
+The comparator returns 0 for a match, 1 for differences and 2 for missing,
+invalid or inconsistent replay evidence. Rebuild older archives by replaying
+the original input.pcap with --log-pdu-json into a fresh directory. The
+removed --log-pdu option returns 2 with a migration message.
+
 Supply absolute input and checkout paths and a fresh output path with an
 existing parent directory. The Suricata checkout supplies src/suricata and
 suricata.yaml. Run a Zeek-only replay from the output directory:
@@ -65,3 +78,23 @@ built MMS plugin first, so its native analyzer and event scripts are loaded
 together. Build the MMS plugin in that checkout before running a replay.
 The SSH form uses batch-mode SSH/SCP from the Suricata host. It removes the
 remote scratch directory after a successful copy and reports it on failure.
+
+
+BTest can use `mms-replay-data MODE SAMPLE SOURCE [ARGS...]` to write one
+named JSON line per input. The `compare` mode takes a replay directory and
+optional service names or `--all-services`. It exports the comparator's exit
+code, standard error, and result rows. `compare-services` calls the same
+comparator API for service names that the command-line selection does not
+expose. The Zeek use case checks the exit code, result status and fields.
+
+The log readers accept JSON lines (`json`), MMS EVE events (`eve-events`)
+or payloads (`eve`), labeled Zeek TSV (`tsv`), and plain header-based TSV
+(`table`) for the coverage manifest. When passed extra
+column names, `tsv` decodes those columns using the comparator's Zeek JSON
+decoder. `mms-replay-check.zeek` reads `evidence.jsonl` in the BTest work
+directory and dispatches `MMSReplay::ready` after the input has loaded.
+
+`mutate-mms-replay VARIANT SOURCE DESTINATION` copies a replay into a new
+directory before applying a comparator regression fixture edit. See
+`../tests/mms-pdu-json-replay.zeek` and `../tests/compare-mms.zeek` for the
+variants and their expected comparator diagnostics.

@@ -7,12 +7,6 @@ module mms;
 const write_alternate_access_start_depth: count = 6;
 const alternate_access_max_ber_depth: count = 16;
 
-type WriteProjection: record {
-    items: string;
-    variable_list: string &optional;
-    count_mismatch: bool;
-};
-
 type AlternateStep: record {
     kind: string;
     name: string &optional;
@@ -149,87 +143,6 @@ function write_object_canonical(name: ObjectName): string {
     if (name?$aa_specific)
         return "aa_specific:" + name$aa_specific;
     return "";
-}
-
-function project_write_request(request: Write_Request): WriteProjection {
-    local access = request$variableAccessSpecificatn;
-    local variable_count: count = 0;
-    if (access?$listOfVariable)
-        variable_count = |access$listOfVariable|;
-    else if (access?$variableListName)
-        variable_count = 1;
-
-    local value_count = |request$listOfData|;
-    local entry_count = variable_count > value_count ? variable_count : value_count;
-    local items: vector of string;
-    local i: count = 0;
-    while (i < entry_count && i < write_item_limit) {
-        local fields: vector of string = vector();
-        local have_object = F;
-        local name: ObjectName;
-        if (access?$listOfVariable && i in access$listOfVariable) {
-            local entry = access$listOfVariable[i];
-            if (entry$variableSpecification?$name) {
-                name = entry$variableSpecification$name;
-                have_object = T;
-            }
-            if (entry?$alternateAccess) {
-                local alternates: AlternateProjection = [$steps=vector()];
-                collect_alternate(entry$alternateAccess, alternates, write_alternate_access_start_depth);
-                fields[|fields|] = "\"alternate_access\":" + to_json(alternates$steps);
-                if (alternates$truncated)
-                    fields[|fields|] = "\"alternate_access_truncated\":true";
-                else if (alternates$complete && |alternates$steps| > 0)
-                    fields[|fields|] = "\"alternate_path\":" + to_json(alternates$path);
-            }
-        } else if (access?$variableListName && i == 0) {
-            name = access$variableListName;
-            have_object = T;
-        }
-
-        if (have_object)
-            fields[|fields|] = "\"object\":" + to_json(mms_object_path_fields(name)$object_path);
-        if (i in request$listOfData) {
-            local data = request$listOfData[i];
-            fields[|fields|] = "\"data\":" + bounded_data_to_string(data);
-            local control = "";
-            if (have_object && variable_count == value_count)
-                control = project_write_control(name, data);
-            if (control != "")
-                fields[|fields|] = "\"control\":" + control;
-            else if (variable_count == 1 && value_count == 1 && have_object) {
-                fields[|fields|] = "\"object_canonical\":" + to_json(write_object_canonical(name));
-                local canonical = write_value_canonical(data);
-                fields[|fields|] = canonical == "" ? "\"parse_status\":\"unsupported\"" :
-                                                    "\"value_canonical\":" + to_json(canonical);
-            }
-        }
-        items[i] = "{" + join_string_vec(fields, ",") + "}";
-        ++i;
-    }
-
-    local projection: WriteProjection = [$items="[" + join_string_vec(items, ",") + "]",
-                                         $count_mismatch=variable_count != value_count];
-    if (access?$variableListName)
-        projection$variable_list = mms_object_path_fields(access$variableListName)$object_path;
-    return projection;
-}
-
-function project_write_response(response: Write_Response): string {
-    local items: vector of string;
-    for (i in response) {
-        if (i >= write_item_limit)
-            break;
-        local result = response[i];
-        if (result?$failure)
-            items[|items|] = "{\"success\":false,\"error\":" +
-                             to_json(gsub(data_access_error_code(result$failure), /_/, "-")) + "}";
-        else if (result?$success)
-            items[|items|] = "{\"success\":true}";
-        else
-            items[|items|] = "{\"success\":false,\"error\":\"unknown\"}";
-    }
-    return "[" + join_string_vec(items, ",") + "]";
 }
 
 type EveWriteCheck: record {

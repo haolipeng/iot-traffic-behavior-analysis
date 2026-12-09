@@ -1,4 +1,11 @@
 # @TEST-EXEC: replay-mms --local "${MMS_READ_REPLAY_PCAP:?set MMS_READ_REPLAY_PCAP to the reference capture}" "$PWD/replay" "${MMS_READ_REPLAY_SURICATA:?set MMS_READ_REPLAY_SURICATA to the built checkout}" "$PACKAGE/../../.." "${MMS_READ_REPLAY_ZEEK_BINARY:-}"
+# @TEST-EXEC: test ! -e replay/zeek/mms_pdu.log && test ! -e replay/zeek/mms-pdus.tsv
+# @TEST-EXEC: jq -se '[.[] | select(.service == "read") | .pdu_type] == ["confirmed_request","confirmed_response"] and map(.seq) == [range(1; length + 1)]' replay/zeek/mms-pdus.jsonl
+# @TEST-EXEC: rc=0; replay-mms --local "$MMS_READ_REPLAY_PCAP" "$PWD/obsolete" "$MMS_READ_REPLAY_SURICATA" "$PACKAGE/../../.." --log-pdu 2> obsolete.err || rc=$?; test "$rc" -eq 2
+# @TEST-EXEC: test ! -e obsolete && rg -F 'use --log-pdu-json' obsolete.err
+# @TEST-EXEC: replay-mms --local "$MMS_READ_REPLAY_PCAP" "$PWD/json-replay" "$MMS_READ_REPLAY_SURICATA" "$PACKAGE/../../.." "${MMS_READ_REPLAY_ZEEK_BINARY:-}" --log-pdu-json
+# @TEST-EXEC: compare-mms.py json-replay --service read > comparison.jsonl
+# @TEST-EXEC: jq -se 'map(.status) == ["match","match"] and (.[1].actual.results | map(.data.value) == [1234.5,-567.8900146484375])' comparison.jsonl
 # @TEST-EXEC: check-mms-read-two-floats replay > result.txt
 
 # @TEST-EXEC: cp -r replay altered

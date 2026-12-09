@@ -1,4 +1,4 @@
-# @TEST-EXEC: zeek -b "$PACKAGE/../plugin/scripts/__preload__.zeek" "$PACKAGE/../plugin/scripts/events.zeek" "$PACKAGE/pdu_log.zeek" "$PACKAGE/var_access.zeek" %INPUT mms::log_pdu=T mms::log_pdu_json=T
+# @TEST-EXEC: zeek -b "$PACKAGE/../plugin/scripts/__preload__.zeek" "$PACKAGE/../plugin/scripts/events.zeek" "$PACKAGE/pdu_log.zeek" "$PACKAGE/var_access.zeek" %INPUT mms::log_pdu=T
 # @TEST-EXEC: jq -se 'map(select(.service == "read" and .pdu_type == "confirmed_response")) | length == 1 and .[0].invoke_id == 1 and .[0].result_count == 2 and (.[0].results | map(.success) == [true, true] and map(.data.type) == ["floating-point", "floating-point"] and map(.data.value) == [1234.5, -567.8900146484375])' mms_pdu.log
 # @TEST-EXEC: grep -q '^#fields' mms_var_access.log
 

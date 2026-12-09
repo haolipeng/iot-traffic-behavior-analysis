@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""Read replay artifacts and emit named JSON evidence for the Zeek BTests."""
+
+import csv
+import json
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+
+COMPARATOR = Path(__file__).with_name("compare-mms.py")
+
+
+def encode(value):
+    # Zeek's from_json() needs a concrete type. Keep JSON objects, arrays and
+    # scalar tokens distinct, including empty containers and explicit null.
+    if isinstance(value, dict):
+        return {"object": {key: encode(item) for key, item in value.items()}}
+    if isinstance(value, (list, tuple)):
+        return {"items": [encode(item) for item in value]}
+    result = {"scalar": json.dumps(value, ensure_ascii=False, separators=(",", ":"))}
+    if isinstance(value, str):
+        result["text"] = value
+    return result
+
+
+def json_rows(lines):
+    return [json.loads(line) for line in lines]
+
+
+def load(mode, path, args):
+    if mode == "compare":
+        selection = ["--all-services"] if args == ["--all-services"] else [
+            option for service in args for option in ("--service", service)
+        ]
+        result = subprocess.run([sys.executable, str(COMPARATOR), str(path), *selection],
+                                capture_output=True, text=True, check=False)
+        return {"exit_code": result.returncode, "stderr": result.stderr,
+                "rows": json_rows(result.stdout.splitlines())}
+    if mode in ("json", "eve", "eve-events"):
+        with path.open() as stream:
+            records = json_rows(stream)
+        if mode == "json":
+            return records
+        events = [row for row in records if "iec61850_mms" in row]
+        return [row["iec61850_mms"] for row in events] if mode == "eve" else events
+    if mode == "compare-services":
+        compare = runpy.run_path(str(COMPARATOR))["compare"]
+        rows = []
+        try:
+            rows.extend(compare(path, set(args)))
+        except (OSError, ValueError, TypeError, KeyError) as error:
+            return {"exit_code": 2, "stderr": f"Invalid replay {path}: {error}", "rows": rows}
+        return {"exit_code": int(any(row["status"] != "match" for row in rows)), "stderr": "", "rows": rows}
+    if mode == "directories":
+        return sorted(entry.name for entry in path.iterdir() if entry.is_dir())
+    if mode == "text":
+        return path.read_text()
+    if mode == "table":
+        with path.open(newline="") as stream:
+            return list(csv.DictReader(stream, delimiter="\t"))
+
+    helpers = runpy.run_path(str(COMPARATOR))
+    if mode == "tsv":
+        rows = []
+        for _, row in helpers["zeek_log_rows"](path):
+            for key in args:
+                if row.get(key, "-") != "-":
+                    row[key] = helpers["zeek_json"](row[key])
+            rows.append(row)
+        return rows
+    if mode == "verify":
+        helpers["verify_run"](path)
+        return None
+    if mode == "zeek-json":
+        return helpers["zeek_json"](str(path))
+    if mode == "digest":
+        return (path / "suricata/input.sha256").read_text().split()[0]
+    raise ValueError(f"unknown evidence mode {mode}")
+
+
+def main(mode, name, source, *args):
+    try:
+        value = load(mode, Path(source), list(args))
+        print(json.dumps({"name": name, "value": encode(value)}, ensure_ascii=False))
+    except (OSError, ValueError, TypeError, KeyError) as error:
+        sys.exit(f"{name}: cannot read {source}: {error}")
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])

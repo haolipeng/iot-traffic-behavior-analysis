@@ -28,24 +28,26 @@ V1 的目标是让现有消费者可以渐进迁移，而不是一次性切换�
 
 新消费者优先读取规范字段。旧消费者可以继续读取 `id`、`success`、`diag`，并逐步把端点查询迁移到 `src_ip`、`dst_ip`、`src_port`、`dst_port`，把结果判断迁移到 `result`，把跨日志错误聚合迁移到 `error_code`。
 
-## 新版逐 PDU JSON 试运行
+## 逐 PDU JSON Lines 回放
 
-用 `mms::log_pdu=T mms::log_pdu_json=T` 显式启用新版 `mms_pdu.log`。离线回放使用 `replay-mms --log-pdu-json`，每次使用新输出目录。新版记录每个 PDU 一行，数组和嵌套对象可直接由 JSON 解析器读取。旧业务日志继续并行输出。
+Zeek 的 `mms::log_pdu` 默认关闭。在线策略可用 `redef mms::log_pdu = T;` 启用 `mms_pdu.log`。离线回放总是写入独立的 `zeek/mms-pdus.jsonl`，加上 `--log-pdu-json` 同时生成 `zeek/mms_pdu.log`。两份文件每行各记录一个 JSON 对象。业务明细、`conn.log`、解析诊断和覆盖矩阵继续按各自的格式读取。
+
+独立观察文件的 `seq` 在整次回放中从 1 递增，插件日志的 `pdu_seq` 按 `uid` 从 1 递增。观察端口和调用号为整数，`ts` 为数字，`is_orig` 为布尔值。无调用号时省略 `invoke_id`，调用号 `0` 照常记录。
 
 InformationReport 默认输出摘要，完整结果用 `--mms-report-mode detail` 开启，仅查看 PDU 元数据用 `--mms-report-mode off`。用 `--mms-report-port PORT` 时，新版离线回放为两端配置相同的 TPKT 端口。
 
 ```bash
-plugins/mms/testing/Scripts/replay-mms "$pcap" "$out" "$suricata_repo" "$zeek_host" "$zeek_repo" --log-pdu-json
+plugins/mms/testing/Scripts/replay-mms "$pcap" "$out" "$suricata_repo" "$zeek_host" "$zeek_repo" "$zeek_bin" --log-pdu-json
 python3 plugins/mms/testing/Scripts/compare-mms.py "$out" --all-services
 ```
 
-逐个服务验证可改用 `--service read` 等选项。比对器直接核对新版日志和 EVE，区分原生 JSON 数组、结果的类型与顺序，并用独立的 Zeek PDU 观测定位日志缺项。
+逐个服务验证可改用 `--service read` 等选项。比对器先检查两引擎的退出码和输入 SHA-256，再按观察顺序核对连接、方向、PDU 类型、服务、调用号和插件序号，最后用 `zeek/engine.log` 的 PDU 计数核对总数。与 EVE 比较时，原生 JSON 数组、结果类型和顺序均参与比对。退出 `0` 表示匹配，`1` 表示证据有效但存在差异，`2` 表示缺文件、格式错误或完整性校验失败。
 
-GetNameList 响应的 `identifier_count` 是保留数，`observed_identifier_count` 是遇到首个无效标识符前观察到的有效名称数。显式空列表输出 `identifiers=[]`，缺失列表省略该字段。`more_follows_present` 区分报文字段与默认值。回放比对核对两端共有字段，`mms-name-list-replay.py` 另行断言这些边界字段。
+旧归档可保留用于追溯。用原始 `input.pcap` 和原回放参数执行上面的命令，新建输出目录。两引擎在同一机器时可用 `replay-mms --local "$pcap" "$out" "$suricata_repo" "$zeek_repo" "$zeek_bin" --log-pdu-json`。旧参数 `--log-pdu` 退出 `2` 并提示使用 `--log-pdu-json`。比对器遇到旧逐 PDU TSV 会报告文件位置并提示从原始 PCAP 回放。
+
+GetNameList 响应的 `identifier_count` 是保留数，`observed_identifier_count` 是遇到首个无效标识符前观察到的有效名称数。显式空列表输出 `identifiers=[]`，缺失列表省略该字段。`more_follows_present` 区分报文字段与默认值。回放比对核对两端共有字段，`mms-name-list-replay.zeek` 另行断言这些边界字段。
 
 用 `generate-json-coverage-pcaps.py` 补齐离线回放的正例。参数依次是 Suricata 验证仓库中的 `util/generate_mms_service_pcaps.py` 和生成目录，运行环境需要 Scapy。生成器复用已有会话模板。
-
-试运行的 JSON 文件由插件脚本直接写入。默认切换前还需验证生产采集链路和日志轮转，按全覆盖矩阵核对未通过项。
 
 ### 服务及 PDU 方向覆盖
 
@@ -80,37 +82,39 @@ while IFS= read -r pcap; do
         options+=(--mms-report-port 1102 --mms-report-mode detail)
     fi
     "$testing/Scripts/replay-mms" "$input" "$out/$name" \
-        "$suricata_repo" "$zeek_host" "$zeek_repo" "$zeek_bin" "${options[@]}" || exit
+        "$suricata_repo" "$zeek_host" "$zeek_repo" "$zeek_bin" "${options[@]}" </dev/null || exit
 done < <(tail -n +2 "$manifest" | cut -f1 | sort -u)
-python3 "$testing/tests/mms-service-json-directions.py" \
-    "$testing/Scripts/compare-mms.py" "$manifest" "$out" > "$out/coverage.tsv"
+(
+    cd "$testing"
+    MMS_JSON_SERVICE_REPLAYS="$out" btest -c btest.cfg -d -t \
+        -s "workdir=$out/btest" -s "StateFile=$out/btest.failed" \
+        tests/mms-service-json-directions.zeek
+) && cp "$out/btest/tests.mms-service-json-directions/.stdout" "$out/coverage.tsv"
 ```
 
 矩阵检查器复用逐报文比对，输出输入 SHA-256、EVE 和 Zeek 日志位置及 PDU 序号。删除 Identify 回放的 JSON 日志后运行该检查，退出 `1` 并指出对应输入。目标宿主上运行插件测试时，将对应的回放目录传给 `MMS_JSON_SERVICE_REPLAYS` 可启用矩阵检查。
 
-## 旧版逐 PDU TSV 与业务明细
+## 逐 PDU 日志与业务明细
 
-`mms::log_pdu` 默认关闭。在线策略可设置 `redef mms::log_pdu = T;`，离线回放可向 `testing/Scripts/replay-mms` 传入 `--log-pdu`。开启后，每个解码进入 `mms_pdu` 事件的报文写一条 `mms_pdu.log`，记录时间、连接 UID 与端点、方向、PDU 类型、服务名和可用的调用号。
+用 `uid` 和 `pdu_seq` 关联同一次 Zeek 回放的 PDU 与业务明细。序号在每个连接内从 1 开始。同一个 PDU 拆出的多条变量明细共享序号；组合请求与响应的明细使用生成该行的响应或错误 PDU 序号。连接摘要仍按连接写入。
 
-用 `uid` 和 `pdu_seq` 关联同一次 Zeek 回放的 PDU 与业务明细。序号在每个连接内从 1 开始。同一个 PDU 拆出的多条变量明细共享序号；组合请求与响应的明细使用生成该行的响应或错误 PDU 序号。无调用号的报文保留空值，调用号 `0` 照常记录。连接摘要仍按连接写入。
+关闭时，业务日志的默认列保持原样。开启时，变量访问、变量列表访问、名称列表、变量属性、变量列表属性、文件服务和错误日志追加可选的 `pdu_seq`。
 
-关闭时，业务日志的默认列保持原样。开启时，变量访问、变量列表访问、名称列表、变量属性、变量列表属性、文件服务和错误日志追加可选的 `pdu_seq`。跨引擎回放按相同抓包中的端点、方向、服务和观察顺序关联。用 `testing/Scripts/compare-mms.py` 检查 Read 和显式变量 InformationReport 时，旧回放仍可按时间戳核对 Zeek 明细。
+Confirmed 响应和独立错误在 `mms_pdu.log` 中记录 `call_status`。可信的反向请求带来 `matched`、`request_pdu_seq` 和可识别时的 `request_service`。只见响应时记为 `unmatched`，同方向同时存在多个同号请求时记为 `ambiguous`。这两种状态的请求关联字段省略。独立错误省略线上 `service`，其关联服务单独写入 `request_service`。
 
-Confirmed 响应和独立错误在 `mms_pdu.log` 中记录 `call_status`。可信的反向请求带来 `matched`、`request_pdu_seq` 和可识别时的 `request_service`。只见响应时记为 `unmatched`，同方向同时存在多个同号请求时记为 `ambiguous`。这两种状态的请求关联字段留空。独立错误的线上 `service` 留空，其关联服务单独写入 `request_service`。
+Read 响应在 `results` 中记录 AccessResult。缺少可信请求的 Write 响应仍在 `write_results` 中按顺序保留成功状态或访问错误，变量明细在已有对象来源时写入。
 
-Read 和 Write 响应记录 `result_count`。缺少可信请求的 Write 响应仍在 `result_statuses` 中按顺序保留成功状态或访问错误，变量明细只能在已有对象来源时写入。
-
-开启逐 PDU 日志时，Read 响应按线上变量说明优先确定对象，省略变量说明时使用已关联请求。Read 明细的数组和结构按线序保留，限制为每个值最多 4096 个节点，并记录树内的 `truncated`。目标端从记录中得到标签 15 的 OID 组件，比对器用其规范 BER 编码核对源端保留的字节。
+开启逐 PDU 日志时，Read 响应按线上变量说明优先确定对象，省略变量说明时使用已关联请求。Read 明细的数组和结构按线序保留，限制为每个值最多 4096 个节点，并记录树内的 `truncated`。逐 PDU JSON 比对直接核对两端投影的值、类型和保留的原始字节。
 
 Read PDU 的 `result_count` 表示保留的 AccessResult 数量。超过 256 项时，顶层 `truncated` 为真，`truncation_reason` 为 `access_result_limit`。此时 `original_count` 沿用 Suricata Read 提前停止时的计数口径，值为 256。值树截断与 AccessResult 列表截断各有独立状态。
 
-开启逐 PDU 日志时，普通 Write 的 `write_items` 和 `write_results` 以 JSON 保存线上顺序，分别最多保留 64 项。请求项可以只有对象或只有值，数量不一致时记录 `write_item_count_mismatch`。单项的对象和值可带规范表示，无法规范化的值保留类型并写 `parse_status=unsupported`。命名列表另记 `write_variable_list`，变量列表明细用 `listindex` 记录各项位置。
+开启逐 PDU 日志时，普通 Write 的 `write_items` 和 `write_results` 以 JSON 保存线上顺序，分别最多保留 64 项。请求项可以只有对象或只有值，数量不一致时记录 `write_item_count_mismatch`。单项的对象和值可带规范表示，无法规范化的值保留类型并写 `parse_status=unsupported`。命名列表的对象记录在首项 `variable`，变量列表明细用 `listindex` 记录各项位置。
 
-`alternate_access` 依次记录成员、下标、范围或全部元素。裁剪选择链时设置 `alternate_access_truncated`，完整且可表示时提供 `alternate_path`。只见 Write 响应时，`write_results` 仍保留逐项结果，`call_status=unmatched`，请求关联字段留空。
+`alternate_access` 依次记录成员、下标、范围或全部元素。裁剪选择链时设置 `alternate_access_truncated`，完整且可表示时提供 `alternate_path`。只见 Write 响应时，`write_results` 仍保留逐项结果，`call_status=unmatched`，请求关联字段省略。
 
-控制写在同一 `write_items` 项内附加 `control`，同时保留线上的 `data` 结构。对象和值按位置配对，识别依据是对象名后缀与对应的结构。`action` 的取值为 `select_with_value`、`operate` 或 `cancel`。`ctlVal`、`T` 和可选的 `operTm` 保留 MMS 数据类型。`origin` 记录 `orCat` 及 UTF-8 文本 `orIdent`，无效 UTF-8 用 `orIdent_hex` 保留字节。`ctlNum` 和 `test` 记录线上值。选择和操作同时记录 `check.interlockcheck` 和 `check.synchrocheck`，取消省略 `check`。普通写和结构不完整的写请求沿用普通值投影。
+识别到控制结构时，`write_items` 项用 `control` 记录解析出的字段。对象和值按位置配对，识别依据是对象名后缀与对应的结构。`action` 的取值为 `select_with_value`、`operate` 或 `cancel`。`ctlVal`、`T` 和可选的 `operTm` 保留 MMS 数据类型。`origin` 记录 `orCat` 及 UTF-8 文本 `orIdent`，无效 UTF-8 用 `orIdent_hex` 保留字节。`ctlNum` 和 `test` 记录线上值。选择和操作同时记录 `check.interlockcheck` 和 `check.synchrocheck`，取消省略 `check`。普通写和结构不完整的写请求沿用普通值投影。
 
-GetNameList 的 `name_list_request` 记录对象类、范围、域和适用的分页起点。`name_list_response` 按线序保留最多 128 个名称，重复项占据原来的位置。`identifier_count` 是保留数，`observed_identifier_count` 统计遇到首个无效标识符前的有效名称，包含因上限省略的名称。空列表记录 `identifiers: []`，缺少列表时省略该字段。`more_follows` 省略时取默认值 true，`more_follows_present` 标明线上是否携带该字段。`name_list_parse_error` 记录首个解析错误。列表截断和分页状态独立。
+GetNameList 请求的 `object_class`、`object_scope`、`domain` 和 `continue_after` 记录对象类、范围、域和适用的分页起点。响应的 `identifiers` 按线序保留最多 128 个名称，重复项占据原来的位置。`identifier_count` 是保留数，`observed_identifier_count` 统计遇到首个无效标识符前的有效名称，包含因上限省略的名称。空列表记录 `identifiers: []`，缺少列表时省略该字段。`more_follows` 省略时取默认值 true，`more_follows_present` 标明线上是否携带该字段。`name_list_parse_error` 记录首个解析错误。列表截断和分页状态独立。
 
 逐 PDU 日志可记录只有请求或只有响应的 GetNameList。已识别为 MMS 的表示层上下文中，单个定长 PDV 的内部 BER 损坏时，开启逐 PDU 日志可保留响应诊断。旧 `mms_name_list.log` 仍由正常解码的配对事件产生。
 
