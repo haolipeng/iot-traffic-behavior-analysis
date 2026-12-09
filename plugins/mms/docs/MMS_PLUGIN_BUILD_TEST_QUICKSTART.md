@@ -1,305 +1,56 @@
-# MMS 插件编译与 PCAP 测试 Quickstart
+# MMS 插件构建与抓包回放
 
-本文档记录当前仓库推荐的 MMS 端到端测试方式：使用本地 Zeek
-源码构建环境和本仓库 `plugins/` 下的协议插件，
-回放 `/home/work/pcaps_dataset` 中的 MMS PCAP。
+## 构建
 
-不要使用 `@load packages`，也不要从
-`/usr/local/zeek/share/zeek/site/packages` 加载 TPKT/COTP/ACSE。那些路径
-可能包含旧脚本，容易和本仓库当前事件签名冲突。
-
-## 1. 路径
-
-```text
-Zeek 源码：       $ROOT/zeek
-PCAP 样本目录：  /home/work/pcaps_dataset
-测试输出目录：   /tmp/mms-test-output
-
-TPKT：           $ROOT/plugins/tpkt
-COTP：           $ROOT/plugins/cotp
-SESS：           $ROOT/plugins/sess
-PRES：           $ROOT/plugins/pres
-ACSE：           $ROOT/plugins/acse
-MMS：            $ROOT/plugins/mms
-```
-
-常用变量：
+从仓库根目录在 Bash 中执行。让 `zeek`、`zeek-config` 和 `btest` 来自同一套 Zeek 安装。端到端回放还需要站点策略 `local` 加载 TPKT、COTP、SESS、PRES 和 ACSE。新环境的依赖构建及脚本安装见 [Dockerfile](../../../Dockerfile)。
 
 ```bash
-ROOT=/path/to/iot-traffic-behavior-analysis
-ZEEK_DIST=$ROOT/zeek
-ZEEK=$ZEEK_DIST/build/src/zeek
-SPICYZ=$ZEEK_DIST/build/src/spicy/spicyz/spicyz
-BIFCL=$ZEEK_DIST/build/auxil/bifcl/bifcl
-PCAPS=/home/work/pcaps_dataset
-OUT=/tmp/mms-test-output
-```
+repo=$(git rev-parse --show-toplevel)
+zeek_bin=$(command -v zeek)
+"$zeek_bin" --version
+zeek-config --prefix
 
-## 2. 构建本地依赖
-
-TPKT、COTP、SESS 是 Spicy analyzer，构建后产物是 `.hlto`：
-
-```bash
-ROOT=/path/to/iot-traffic-behavior-analysis
-SPICYZ=$ROOT/zeek/build/src/spicy/spicyz/spicyz
-
-for plugin in plugins/tpkt plugins/cotp plugins/sess; do
-  cd "$ROOT/$plugin"
-  rm -rf build
-  cmake -S . -B build -DSPICYZ="$SPICYZ"
-  cmake --build build -j"$(nproc)"
+for plugin in pres mms; do
+    (
+        cd "$repo/plugins/$plugin"
+        ./configure && cmake --build build
+    ) || exit
 done
+
+"$repo/plugins/mms/testing/Scripts/run-mms-zeek" "$zeek_bin" -NN OSS::MMS
 ```
 
-PRES、ACSE、MMS 是动态 Zeek 插件：
+`run-mms-zeek` 优先使用当前 checkout 的 MMS 构建产物，并在可用时优先加载同一 checkout 的 PRES。测试环境变量和 BTest 入口见 [测试开发指南](07-btest-development-guide.md)。
+
+## 回放一个 PCAP
+
+把 `pcap` 换成现有抓包的绝对路径。
 
 ```bash
-ROOT=/path/to/iot-traffic-behavior-analysis
-ZEEK_DIST=$ROOT/zeek
-BIFCL=$ZEEK_DIST/build/auxil/bifcl/bifcl
-
-for plugin in plugins/pres plugins/acse plugins/mms; do
-  cd "$ROOT/$plugin"
-  rm -rf build
-  ./configure --zeek-dist="$ZEEK_DIST" --with-bifcl="$BIFCL"
-  cmake --build build -j"$(nproc)"
-done
-```
-
-检查关键产物：
-
-```bash
-ls -lh \
-  $ROOT/plugins/tpkt/build/tpkt.hlto \
-  $ROOT/plugins/cotp/build/cotp.hlto \
-  $ROOT/plugins/sess/build/sess.hlto \
-  $ROOT/plugins/pres/build/lib/OSS-PRES.linux-*.so \
-  $ROOT/plugins/acse/build/lib/OSS-ACSE.linux-*.so \
-  $ROOT/plugins/mms/build/lib/OSS-MMS.linux-*.so
-```
-
-## 3. 运行 btest
-
-```bash
-cd $ROOT/plugins/mms/testing
-btest -c btest.cfg
-```
-
-## 4. 单个 PCAP 回放
-
-下面命令使用本地插件链回放一个 MMS Read 样本。日志写入 `$OUT`。
-
-```bash
-ROOT=/path/to/iot-traffic-behavior-analysis
-ZEEK_DIST=$ROOT/zeek
-ZEEK=$ZEEK_DIST/build/src/zeek
-PCAPS=/home/work/pcaps_dataset
-OUT=/tmp/mms-test-output/iec61850_read
-
-rm -rf "$OUT"
-mkdir -p "$OUT"
-
-ZEEKPATH_BASE=$("$ZEEK_DIST/build/zeek-path-dev")
-ZEEKPATH="$ZEEKPATH_BASE:$ROOT/plugins/tpkt/scripts:$ROOT/plugins/cotp/scripts:$ROOT/plugins/sess/scripts:$ROOT/plugins/pres/plugin/scripts:$ROOT/plugins/pres/scripts:$ROOT/plugins/acse/plugin/scripts:$ROOT/plugins/acse/scripts:$ROOT/plugins/mms/plugin/scripts:$ROOT/plugins/mms/scripts"
-ZEEK_PLUGIN_PATH="$ROOT/plugins/mms/build:$ROOT/plugins/pres/build:$ROOT/plugins/acse/build"
-
+pcap=/path/to/read_response_two_floats.pcap
+out=$(mktemp -d)
 (
-  cd "$OUT"
-  ZEEKPATH="$ZEEKPATH" ZEEK_PLUGIN_PATH="$ZEEK_PLUGIN_PATH" \
-    "$ZEEK" -Cr "$PCAPS/iec61850_read.pcap" \
-      "$ROOT/plugins/tpkt/build/tpkt.hlto" \
-      "$ROOT/plugins/cotp/build/cotp.hlto" \
-      "$ROOT/plugins/sess/build/sess.hlto" \
-      "$ROOT/plugins/tpkt/scripts" \
-      "$ROOT/plugins/cotp/scripts" \
-      "$ROOT/plugins/sess/scripts" \
-      "$ROOT/plugins/pres/plugin/scripts/__preload__.zeek" \
-      "$ROOT/plugins/pres/scripts" \
-      "$ROOT/plugins/acse/plugin/scripts/__preload__.zeek" \
-      "$ROOT/plugins/acse/plugin/scripts/events.zeek" \
-      "$ROOT/plugins/acse/scripts" \
-      "$ROOT/plugins/mms/plugin/scripts/__preload__.zeek" \
-      "$ROOT/plugins/mms/plugin/scripts/events.zeek" \
-      "$ROOT/plugins/mms/scripts" \
-      > zeek.stdout 2> zeek.stderr
-)
+    cd "$out" || exit
+    "$repo/plugins/mms/testing/Scripts/run-mms-zeek" "$zeek_bin" \
+        -Cr "$pcap" local "$repo/plugins/mms/scripts" \
+        policy/misc/loaded-scripts LogAscii::use_json=F mms::log_pdu=T
+) || exit
+jq -c '[.pdu_type, .direction, .service, .invoke_id, .call_status]' "$out/mms_pdu.log"
 ```
 
-查看生成日志：
+用同一抓包验证 Zeek 和 Suricata 时，指定 `read_response_two_floats.pcap` 和已构建的 Suricata checkout。双端回放还需要 `strace`、`jq`、`rg` 和 Python 3。
 
 ```bash
-find "$OUT" -maxdepth 1 -name '*.log' -printf '%f\n' | sort
-zeek-cut operation variable object_path ld ln do da success invoke_id \
-  < "$OUT/mms_var_access.log"
+MMS_READ_REPLAY_PCAP="$pcap" \
+MMS_READ_REPLAY_SURICATA=/path/to/suricata-8.0.4-study \
+MMS_READ_REPLAY_ZEEK_BINARY="$zeek_bin" \
+    make -C "$repo/plugins/mms/testing" test-replay
 ```
 
-## 5. 批量 PCAP 回放
+命令打印测试产物目录，其中有双端日志、输入 SHA-256、退出码和 Read 值检查结果。其他抓包的双端回放及服务比对见 [回放工具说明](../testing/Scripts/README)。
 
-下面脚本只覆盖 MMS 相关核心样本，不包含 GOOSE、Profinet、S7 等其它协议。
+## 排查缺少 MMS 日志
 
-```bash
-ROOT=/path/to/iot-traffic-behavior-analysis
-ZEEK_DIST=$ROOT/zeek
-ZEEK=$ZEEK_DIST/build/src/zeek
-PCAPS=/home/work/pcaps_dataset
-OUT=/tmp/mms-test-output
-
-rm -rf "$OUT"
-mkdir -p "$OUT"
-
-ZEEKPATH_BASE=$("$ZEEK_DIST/build/zeek-path-dev")
-ZEEKPATH="$ZEEKPATH_BASE:$ROOT/plugins/tpkt/scripts:$ROOT/plugins/cotp/scripts:$ROOT/plugins/sess/scripts:$ROOT/plugins/pres/plugin/scripts:$ROOT/plugins/pres/scripts:$ROOT/plugins/acse/plugin/scripts:$ROOT/plugins/acse/scripts:$ROOT/plugins/mms/plugin/scripts:$ROOT/plugins/mms/scripts"
-ZEEK_PLUGIN_PATH="$ROOT/plugins/mms/build:$ROOT/plugins/pres/build:$ROOT/plugins/acse/build"
-
-LOADS=(
-  "$ROOT/plugins/tpkt/build/tpkt.hlto"
-  "$ROOT/plugins/cotp/build/cotp.hlto"
-  "$ROOT/plugins/sess/build/sess.hlto"
-  "$ROOT/plugins/tpkt/scripts"
-  "$ROOT/plugins/cotp/scripts"
-  "$ROOT/plugins/sess/scripts"
-  "$ROOT/plugins/pres/plugin/scripts/__preload__.zeek"
-  "$ROOT/plugins/pres/scripts"
-  "$ROOT/plugins/acse/plugin/scripts/__preload__.zeek"
-  "$ROOT/plugins/acse/plugin/scripts/events.zeek"
-  "$ROOT/plugins/acse/scripts"
-  "$ROOT/plugins/mms/plugin/scripts/__preload__.zeek"
-  "$ROOT/plugins/mms/plugin/scripts/events.zeek"
-  "$ROOT/plugins/mms/scripts"
-)
-
-MMS_PCAPS=(
-  "$PCAPS/client-server-mms.pcap"
-  "$PCAPS/client-server-mms-clean.pcap"
-  "$PCAPS/iec61850_full_session.pcap"
-  "$PCAPS/iec61850_get_name_list.pcap"
-  "$PCAPS/get_name_list_full_response.pcap"
-  "$PCAPS/iec61850_get_variable_access_attributes.pcap"
-  "$PCAPS/iec61850_get_named_variableList_attributes.pcap"
-  "$PCAPS/iec61850_read.pcap"
-  "$PCAPS/iec61850_read_variable_list_name.pcap"
-  "$PCAPS/mms-readRequest.pcap"
-  "$PCAPS/read_response_with_data.pcap"
-  "$PCAPS/iec61850_write.pcap"
-  "$PCAPS/mms_write/write_02_domain_boolean_success_response.pcap"
-  "$PCAPS/mms_write/write_04_variable_list_name_unsigned_success.pcap"
-  "$PCAPS/unconfirmed_information_report.pcap"
-  "$PCAPS/mms_file_transfer/iec61850_mms_file_download.pcap"
-  "$PCAPS/mms_file_transfer/iec61850_mms_file_upload.pcap"
-)
-
-failures=0
-
-for pcap in "${MMS_PCAPS[@]}"; do
-  name=$(basename "$pcap" .pcap)
-  run_dir="$OUT/$name"
-  rm -rf "$run_dir"
-  mkdir -p "$run_dir"
-
-  (
-    cd "$run_dir"
-    ZEEKPATH="$ZEEKPATH" ZEEK_PLUGIN_PATH="$ZEEK_PLUGIN_PATH" \
-      "$ZEEK" -Cr "$pcap" "${LOADS[@]}" > zeek.stdout 2> zeek.stderr
-  )
-
-  status=$?
-  [ "$status" -eq 0 ] || failures=$((failures + 1))
-  printf '%s | exit=%s\n' "$name" "$status"
-
-  for log in \
-    mms.log \
-    mms_name_list.log \
-    mms_var_access.log \
-    mms_varlist_access.log \
-    mms_var_attributes.log \
-    mms_varlist_attributes.log \
-    weird.log; do
-    if [ -f "$run_dir/$log" ]; then
-      lines=$(grep -vc '^#' "$run_dir/$log" || true)
-      printf '  %s data_lines=%s\n' "$log" "$lines"
-    fi
-  done
-
-  if [ -s "$run_dir/zeek.stderr" ]; then
-    grep -v 'Duplicate Zeekygen script documentation' "$run_dir/zeek.stderr" \
-      | sed 's/^/  stderr: /' \
-      | head -n 5
-  fi
-done
-
-printf 'failures=%s output_dir=%s\n' "$failures" "$OUT"
-exit "$failures"
-```
-
-## 6. 日志抽查
-
-常见日志：
-
-```text
-tpkt.log                   TPKT 层日志
-cotp_conn.log              COTP 层日志
-sess.log                   SESS 层日志
-pres.log                   PRES 层日志
-acse.log                   ACSE 层日志
-mms.log                    MMS 会话摘要日志
-mms_name_list.log          GetNameList 日志
-mms_var_access.log         单变量 Read/Write/Report 日志
-mms_varlist_access.log     变量列表 Read/Write/Report 日志
-mms_var_attributes.log     GetVariableAccessAttributes 日志
-mms_varlist_attributes.log GetNamedVariableListAttributes 日志
-weird.log                  解析异常日志
-```
-
-单变量字段抽查：
-
-```bash
-zeek-cut operation variable object_path ld ln do da success invoke_id \
-  < "$OUT/iec61850_read/mms_var_access.log"
-```
-
-变量列表字段抽查：
-
-```bash
-zeek-cut operation listname object_path listindex success invoke_id \
-  < "$OUT/write_04_variable_list_name_unsigned_success/mms_varlist_access.log"
-```
-
-解析异常抽查：
-
-```bash
-zeek-cut name addl < "$OUT/iec61850_read/weird.log"
-```
-
-`weird.log` 中出现 `mms_parse_error` 不一定代表 Zeek 运行失败。先看回放命令
-exit code；如果 exit 为 0 且业务日志已生成，说明本轮 smoke test 已跑通，
-具体解析覆盖问题可另开任务分析。
-
-## 7. 常见问题
-
-### 误加载旧 packages
-
-如果 stderr 出现类似下面的错误，通常是混用了旧版 `packages` 或
-`/usr/local/zeek/share/zeek/site/packages`：
-
-```text
-use of undeclared alternate prototype
-```
-
-处理方式：
-
-- 不要在命令中写 `packages`。
-- 不要加载 `/usr/local/zeek/share/zeek/site/packages/` 里的旧包。
-- 确认 `ZEEKPATH` 和命令参数都指向 `$ROOT/plugins` 下的本地插件。
-
-### 缺少 TPKT/COTP/SESS analyzer
-
-如果只生成 `conn.log`、`tpkt.log` 或 `cotp_conn.log`，但没有上层
-`sess.log`、`pres.log`、`acse.log`、`mms.log`，检查是否加载了：
-
-```text
-plugins/tpkt/build/tpkt.hlto
-plugins/cotp/build/cotp.hlto
-plugins/sess/build/sess.hlto
-```
-
-以及对应的本地 scripts 目录。
+- 检查退出码，再沿 `conn.log`、`tpkt.log`、`cotp_conn.log`、`sess.log`、`pres.log` 和 `acse.log` 定位协议栈。对照 `weird.log` 和 `mms_parse_status.log` 查看解析诊断。
+- 用 `zeek -NN` 和 `loaded_scripts.log` 核对 analyzer 及实际脚本。双端回放另有 `zeek/loaded-libraries.txt`，可核对实际加载的原生插件。事件原型冲突时先检查是否混用了不同版本的插件和脚本。
+- 分析单条报文时查 `mms_pdu.log`，连接级摘要查 `mms.log`。用 `uid` 和 `pdu_seq` 对照业务明细。字段解释见 [日志与事件兼容契约](05-field-compatibility-migration.md)。
