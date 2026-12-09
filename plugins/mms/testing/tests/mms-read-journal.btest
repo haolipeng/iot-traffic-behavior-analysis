@@ -1,5 +1,5 @@
 # @TEST-DOC: Decode and log ReadJournal optionals, entry kinds, pagination and retention limits.
-# @TEST-EXEC: python3 "%DIR/../Scripts/generate-read-journal-fixtures.py" "$TRACES/report-bit-string-padding.pcap" .
+# @TEST-EXEC: python3 "%DIR/../Scripts/generate-read-journal-fixtures.py" "$TRACES/read-journal-session.pcap" .
 # @TEST-EXEC: sh -eu native.sh "%DIR/../../build/test-parser"
 # @TEST-EXEC: run-mms-zeek zeek -C -r read-journal.pcap local "$PACKAGE" mms::log_pdu=T
 # @TEST-EXEC: python3 check.py mms_pdu.log

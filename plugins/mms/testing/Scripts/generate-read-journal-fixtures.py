@@ -115,7 +115,7 @@ def data_transfer(pdu):
 
 def replay(template, pdus):
     # Reuse the TCP handshake and four MMS negotiation packets from the
-    # checked-in synthetic report capture. Zeek -C ignores test checksums.
+    # checked-in synthetic session capture. Zeek -C ignores test checksums.
     assert template[:4] == bytes.fromhex("d4c3b2a1")
     ip = 14
     tcp = ip + 20
