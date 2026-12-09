@@ -42,5 +42,5 @@ event zeek_init() {
         $serviceError=[$errorClass=[$definition=ServiceError_object_undefined]]
     ];
 
-    event confirmedErrorPDU_evt(c, "resp_to_orig", 1901, error_response);
+    event mms_pdu(c, F, [$confirmed_ErrorPDU=error_response]);
 }

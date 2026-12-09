@@ -1,18 +1,24 @@
-# @TEST-EXEC: zeek -b "$PACKAGE/../plugin/scripts/__preload__.zeek" "$PACKAGE/../plugin/scripts/events.zeek" "$PACKAGE/var_access.zeek" "$PACKAGE/error.zeek" %INPUT
+# @TEST-EXEC: zeek -b "$PACKAGE/../plugin/scripts/__preload__.zeek" "$PACKAGE/../plugin/scripts/events.zeek" "$PACKAGE/var_access.zeek" "$PACKAGE/error.zeek" "$PACKAGE/pdu_log.zeek" %INPUT mms::log_pdu=F
 # @TEST-EXEC: zeek-cut uid variable invoke_id operation < mms_var_access.log | awk '$4=="read" {print $1,$2,$3}' > matches
 # @TEST-EXEC: printf 'C1 forward 7\nC1 reverse 7\nC2 other 7\nC1 reused 7\nC1 after_overlap 9\nC1 completed 10\n' > expected
 # @TEST-EXEC: diff -u expected matches
 # @TEST-EXEC: zeek-cut uid direction invoke_id < mms_error.log > errors
-# @TEST-EXEC: printf 'C1\tresp_to_orig\t7\nC1\tresp_to_orig\t9\nC1\tresp_to_orig\t9\nC1\tresp_to_orig\t10\nC3\tresp_to_orig\t7\n' > expected
+# @TEST-EXEC: printf 'C1\tresp_to_orig\t7\nC1\tresp_to_orig\t9\nC1\tresp_to_orig\t9\nC1\tresp_to_orig\t10\nC1\tresp_to_orig\t10\nC3\tresp_to_orig\t7\n' > expected
 # @TEST-EXEC: diff -u expected errors
 
+# @TEST-EXEC: test ! -e mms_pdu.log
+
 # @TEST-EXEC: mkdir generic
-# @TEST-EXEC: cd generic && zeek -b "$PACKAGE/../plugin/scripts/__preload__.zeek" "$PACKAGE/../plugin/scripts/events.zeek" "$PACKAGE/var_access.zeek" "$PACKAGE/error.zeek" "$PACKAGE/pdu_log.zeek" %INPUT mms::test_pdu_dispatch=T mms::log_pdu=T
+# @TEST-EXEC: cd generic && zeek -b "$PACKAGE/../plugin/scripts/__preload__.zeek" "$PACKAGE/../plugin/scripts/events.zeek" "$PACKAGE/var_access.zeek" "$PACKAGE/error.zeek" "$PACKAGE/pdu_log.zeek" %INPUT mms::log_pdu=T
 # @TEST-EXEC: zeek-cut uid variable invoke_id operation < generic/mms_var_access.log | awk '$4=="read" {print $1,$2,$3}' > generic-matches
 # @TEST-EXEC: diff -u matches generic-matches
+# @TEST-EXEC: zeek-cut uid direction invoke_id < generic/mms_error.log > generic-errors
+# @TEST-EXEC: diff -u errors generic-errors
 # @TEST-EXEC: zeek-cut invoke_id parse_status parse_error < generic/mms_error.log | awk '$1==10 {print $2,$3}' > named-log
 # @TEST-EXEC: printf 'partial request_response_unmatched\nok none\n' > expected
 # @TEST-EXEC: diff -u expected named-log
+# @TEST-EXEC: zeek-cut invoke_id parse_status parse_error < mms_error.log | awk '$1==10 {print $2,$3}' > named-log-disabled
+# @TEST-EXEC: diff -u named-log named-log-disabled
 # @TEST-EXEC: jq -se 'map(select(.pdu_type == "confirmed_error" and .invoke_id == 10) | [.call_status, .request_service]) == [["unmatched",null],["matched","identify"]]' generic/mms_pdu.log
 # @TEST-EXEC: jq -se 'map(select(.pdu_type == "confirmed_error" and .invoke_id == 9) | .call_status) == ["ambiguous","ambiguous","matched"]' generic/mms_pdu.log
 # @TEST-EXEC: jq -se 'any(.[]; .uid == "C3" and .pdu_type == "confirmed_error" and .invoke_id == 7 and .call_status == "unmatched")' generic/mms_pdu.log
@@ -20,7 +26,6 @@
 
 module mms;
 
-export { const test_pdu_dispatch = F &redef; }
 global closed_connection: connection;
 
 function test_connection(uid: string): connection {
@@ -45,68 +50,57 @@ function call_error(id: int): Confirmed_ErrorPDU {
     return [$invokeID=id, $serviceError=[$errorClass=[$access=ServiceError_object_non_existent]]];
 }
 
-function send_request(c: connection, direction: string, id: int, read: Read_Request) {
-    if (test_pdu_dispatch) {
-        local choice: ConfirmedServiceRequest = [$read=read];
-        local request: Confirmed_RequestPDU = [$invokeID=id, $confirmedServiceRequest=choice];
-        event mms_pdu(c, direction == "orig_to_resp", [$confirmed_RequestPDU=request]);
-    } else
-        event readRequest(c, direction, id, read);
+function send_request(c: connection, is_orig: bool, id: int, read: Read_Request) {
+    local choice: ConfirmedServiceRequest = [$read=read];
+    local request: Confirmed_RequestPDU = [$invokeID=id, $confirmedServiceRequest=choice];
+    event mms_pdu(c, is_orig, [$confirmed_RequestPDU=request]);
 }
 
-function send_error(c: connection, direction: string, id: int, error: Confirmed_ErrorPDU) {
-    if (test_pdu_dispatch)
-        event mms_pdu(c, direction == "orig_to_resp", [$confirmed_ErrorPDU=error]);
-    else
-        event confirmedErrorPDU_evt(c, direction, id, error);
+function send_error(c: connection, is_orig: bool, id: int) {
+    event mms_pdu(c, is_orig, [$confirmed_ErrorPDU=call_error(id)]);
 }
 
 function send_read_result(c: connection, id: int) {
     local data: Data = [$boolean=T];
     local item: AccessResult = [$success=data];
     local response: Read_Response = [$listOfAccessResult=vector(item)];
-    if (test_pdu_dispatch) {
-        local choice: ConfirmedServiceResponse = [$read=response];
-        local pdu: Confirmed_ResponsePDU = [$invokeID=id, $confirmedServiceResponse=choice];
-        event mms_pdu(c, F, [$confirmed_ResponsePDU=pdu]);
-    } else
-        event readResponse(c, "resp_to_orig", id, response);
+    local choice: ConfirmedServiceResponse = [$read=response];
+    local pdu: Confirmed_ResponsePDU = [$invokeID=id, $confirmedServiceResponse=choice];
+    event mms_pdu(c, F, [$confirmed_ResponsePDU=pdu]);
 }
 
 event zeek_init() {
     local c = test_connection("C1");
     local other = test_connection("C2");
-    send_request(c, "orig_to_resp", 7, read_named("forward"));
-    send_request(c, "resp_to_orig", 7, read_named("reverse"));
-    send_request(other, "orig_to_resp", 7, read_named("other"));
-    send_error(c, "resp_to_orig", 7, call_error(7));
-    send_error(c, "orig_to_resp", 7, call_error(7));
-    send_error(other, "resp_to_orig", 7, call_error(7));
-    send_error(c, "resp_to_orig", 7, call_error(7));
-    send_request(c, "orig_to_resp", 7, read_named("reused"));
-    send_error(c, "resp_to_orig", 7, call_error(7));
+    send_request(c, T, 7, read_named("forward"));
+    send_request(c, F, 7, read_named("reverse"));
+    send_request(other, T, 7, read_named("other"));
+    send_error(c, F, 7);
+    send_error(c, T, 7);
+    send_error(other, F, 7);
+    send_error(c, F, 7);
+    send_request(c, T, 7, read_named("reused"));
+    send_error(c, F, 7);
 
-    send_request(c, "orig_to_resp", 9, read_named("a"));
-    send_request(c, "orig_to_resp", 9, read_named("b"));
-    send_error(c, "resp_to_orig", 9, call_error(9));
-    send_error(c, "resp_to_orig", 9, call_error(9));
-    send_request(c, "orig_to_resp", 9, read_named("after_overlap"));
-    send_error(c, "resp_to_orig", 9, call_error(9));
+    send_request(c, T, 9, read_named("a"));
+    send_request(c, T, 9, read_named("b"));
+    send_error(c, F, 9);
+    send_error(c, F, 9);
+    send_request(c, T, 9, read_named("after_overlap"));
+    send_error(c, F, 9);
 
-    send_request(c, "orig_to_resp", 10, read_named("completed"));
+    send_request(c, T, 10, read_named("completed"));
     send_read_result(c, 10);
-    send_error(c, "resp_to_orig", 10, call_error(10));
-    if (test_pdu_dispatch) {
-        local named: ConfirmedServiceRequest = [$identify=T];
-        local named_request: Confirmed_RequestPDU = [$invokeID=10, $confirmedServiceRequest=named];
-        event mms_pdu(c, T, [$confirmed_RequestPDU=named_request]);
-        send_error(c, "resp_to_orig", 10, call_error(10));
-    }
+    send_error(c, F, 10);
+    local named: ConfirmedServiceRequest = [$identify=T];
+    local named_request: Confirmed_RequestPDU = [$invokeID=10, $confirmedServiceRequest=named];
+    event mms_pdu(c, T, [$confirmed_RequestPDU=named_request]);
+    send_error(c, F, 10);
 
     closed_connection = c;
-    send_request(c, "orig_to_resp", 7, read_named("closed"));
+    send_request(c, T, 7, read_named("closed"));
     event connection_state_remove(c);
-    send_error(test_connection("C3"), "resp_to_orig", 7, call_error(7));
+    send_error(test_connection("C3"), F, 7);
 }
 
 event zeek_done() {

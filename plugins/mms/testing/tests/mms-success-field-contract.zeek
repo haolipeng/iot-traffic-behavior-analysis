@@ -52,8 +52,14 @@ event zeek_init() {
         $moreFollows=F
     ];
 
-    event getNameListRequest(c, "orig_to_resp", 1001, name_list_request);
-    event getNameListResponse(c, "resp_to_orig", 1001, name_list_response);
+    local request_1001_service: ConfirmedServiceRequest = [$getNameList=name_list_request];
+    local request_1001: Confirmed_RequestPDU =
+        [$invokeID=1001, $confirmedServiceRequest=request_1001_service];
+    event mms_pdu(c, T, [$confirmed_RequestPDU=request_1001]);
+    local response_1001_service: ConfirmedServiceResponse = [$getNameList=name_list_response];
+    local response_1001: Confirmed_ResponsePDU =
+        [$invokeID=1001, $confirmedServiceResponse=response_1001_service];
+    event mms_pdu(c, F, [$confirmed_ResponsePDU=response_1001]);
 
     local write_name: ObjectName = [$domain_specific=[$domainId="LD0", $itemId="LLN0$Mod$stVal"]];
     local write_value: Data = [$visible_string="enabled"];
@@ -67,8 +73,14 @@ event zeek_init() {
         $typeSpecification=[$boolean=T]
     ];
 
-    event getVariableAccessAttributesRequest(c, "orig_to_resp", 1003, var_attr_request);
-    event getVariableAccessAttributesResponse(c, "resp_to_orig", 1003, var_attr_response);
+    local request_1003_service: ConfirmedServiceRequest = [$getVariableAccessAttributes=var_attr_request];
+    local request_1003: Confirmed_RequestPDU =
+        [$invokeID=1003, $confirmedServiceRequest=request_1003_service];
+    event mms_pdu(c, T, [$confirmed_RequestPDU=request_1003]);
+    local response_1003_service: ConfirmedServiceResponse = [$getVariableAccessAttributes=var_attr_response];
+    local response_1003: Confirmed_ResponsePDU =
+        [$invokeID=1003, $confirmedServiceResponse=response_1003_service];
+    event mms_pdu(c, F, [$confirmed_ResponsePDU=response_1003]);
 
     local list_name: ObjectName = [
         $domain_specific=[$domainId="LD0", $itemId="DatasetA"]
@@ -80,6 +92,12 @@ event zeek_init() {
     ];
     varlist_attr_response$listOfVariable[0] = [$variableSpecification=member_spec];
 
-    event getNamedVariableListAttributesRequest(c, "orig_to_resp", 1004, list_name);
-    event getNamedVariableListAttributesResponse(c, "resp_to_orig", 1004, varlist_attr_response);
+    local request_1004_service: ConfirmedServiceRequest = [$getNamedVariableListAttributes=list_name];
+    local request_1004: Confirmed_RequestPDU =
+        [$invokeID=1004, $confirmedServiceRequest=request_1004_service];
+    event mms_pdu(c, T, [$confirmed_RequestPDU=request_1004]);
+    local response_1004_service: ConfirmedServiceResponse = [$getNamedVariableListAttributes=varlist_attr_response];
+    local response_1004: Confirmed_ResponsePDU =
+        [$invokeID=1004, $confirmedServiceResponse=response_1004_service];
+    event mms_pdu(c, F, [$confirmed_ResponsePDU=response_1004]);
 }

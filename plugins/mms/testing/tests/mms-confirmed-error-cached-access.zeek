@@ -54,8 +54,11 @@ event zeek_init() {
         $serviceError=[$errorClass=[$definition=ServiceError_object_undefined]]
     ];
 
-    event readRequest(c, "orig_to_resp", 1001, read_request);
-    event confirmedErrorPDU_evt(c, "resp_to_orig", 1001, read_error);
+    local request_1001_service: ConfirmedServiceRequest = [$read=read_request];
+    local request_1001: Confirmed_RequestPDU =
+        [$invokeID=1001, $confirmedServiceRequest=request_1001_service];
+    event mms_pdu(c, T, [$confirmed_RequestPDU=request_1001]);
+    event mms_pdu(c, F, [$confirmed_ErrorPDU=read_error]);
 
     local read_list_name: ObjectName = [$vmd_specific="ReadDataset"];
     local read_list_request: Read_Request = [
@@ -67,8 +70,11 @@ event zeek_init() {
         $serviceError=[$errorClass=[$access=ServiceError_object_access_denied]]
     ];
 
-    event readRequest(c, "orig_to_resp", 1002, read_list_request);
-    event confirmedErrorPDU_evt(c, "resp_to_orig", 1002, read_list_error);
+    local request_1002_service: ConfirmedServiceRequest = [$read=read_list_request];
+    local request_1002: Confirmed_RequestPDU =
+        [$invokeID=1002, $confirmedServiceRequest=request_1002_service];
+    event mms_pdu(c, T, [$confirmed_RequestPDU=request_1002]);
+    event mms_pdu(c, F, [$confirmed_ErrorPDU=read_list_error]);
 
     local write_name: ObjectName = [$domain_specific=[$domainId="LD0", $itemId="LLN0$Mod$q"]];
     local write_spec: VariableSpecification = [$name=write_name];
@@ -87,8 +93,11 @@ event zeek_init() {
         $serviceError=[$errorClass=[$access=ServiceError_object_access_unsupported]]
     ];
 
-    event writeRequest(c, "orig_to_resp", 1003, write_request);
-    event confirmedErrorPDU_evt(c, "resp_to_orig", 1003, write_error);
+    local request_1003_service: ConfirmedServiceRequest = [$write=write_request];
+    local request_1003: Confirmed_RequestPDU =
+        [$invokeID=1003, $confirmedServiceRequest=request_1003_service];
+    event mms_pdu(c, T, [$confirmed_RequestPDU=request_1003]);
+    event mms_pdu(c, F, [$confirmed_ErrorPDU=write_error]);
 
     local write_list_name: ObjectName = [$aa_specific="WriteDataset"];
     local write_list_value: Data = [$visible_string="blocked"];
@@ -101,6 +110,9 @@ event zeek_init() {
         $serviceError=[$errorClass=[$access=ServiceError_object_invalidated]]
     ];
 
-    event writeRequest(c, "orig_to_resp", 1004, write_list_request);
-    event confirmedErrorPDU_evt(c, "resp_to_orig", 1004, write_list_error);
+    local request_1004_service: ConfirmedServiceRequest = [$write=write_list_request];
+    local request_1004: Confirmed_RequestPDU =
+        [$invokeID=1004, $confirmedServiceRequest=request_1004_service];
+    event mms_pdu(c, T, [$confirmed_RequestPDU=request_1004]);
+    event mms_pdu(c, F, [$confirmed_ErrorPDU=write_list_error]);
 }

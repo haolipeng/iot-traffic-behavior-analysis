@@ -64,20 +64,38 @@ event zeek_init() {
         $variableAccessSpecificatn=[$listOfVariable=success_variables],
         $listOfData=vector(success_data)
     ];
-    event writeRequest(c, "orig_to_resp", 111, success_request);
-    event writeResponse(c, "resp_to_orig", 111, success_response);
+    local request_111_service: ConfirmedServiceRequest = [$write=success_request];
+    local request_111: Confirmed_RequestPDU =
+        [$invokeID=111, $confirmedServiceRequest=request_111_service];
+    event mms_pdu(c, T, [$confirmed_RequestPDU=request_111]);
+    local response_111_service: ConfirmedServiceResponse = [$write=success_response];
+    local response_111: Confirmed_ResponsePDU =
+        [$invokeID=111, $confirmedServiceResponse=response_111_service];
+    event mms_pdu(c, F, [$confirmed_ResponsePDU=response_111]);
 
     local failure_request: Write_Request = [
         $variableAccessSpecificatn=[$listOfVariable=failure_variables],
         $listOfData=vector(failure_data)
     ];
-    event writeRequest(c, "orig_to_resp", 112, failure_request);
-    event writeResponse(c, "resp_to_orig", 112, failure_response);
+    local request_112_service: ConfirmedServiceRequest = [$write=failure_request];
+    local request_112: Confirmed_RequestPDU =
+        [$invokeID=112, $confirmedServiceRequest=request_112_service];
+    event mms_pdu(c, T, [$confirmed_RequestPDU=request_112]);
+    local response_112_service: ConfirmedServiceResponse = [$write=failure_response];
+    local response_112: Confirmed_ResponsePDU =
+        [$invokeID=112, $confirmedServiceResponse=response_112_service];
+    event mms_pdu(c, F, [$confirmed_ResponsePDU=response_112]);
 
     local list_request: Write_Request = [
         $variableAccessSpecificatn=[$variableListName=list_name],
         $listOfData=vector(list_data)
     ];
-    event writeRequest(c, "orig_to_resp", 113, list_request);
-    event writeResponse(c, "resp_to_orig", 113, success_response);
+    local request_113_service: ConfirmedServiceRequest = [$write=list_request];
+    local request_113: Confirmed_RequestPDU =
+        [$invokeID=113, $confirmedServiceRequest=request_113_service];
+    event mms_pdu(c, T, [$confirmed_RequestPDU=request_113]);
+    local response_113_service: ConfirmedServiceResponse = [$write=success_response];
+    local response_113: Confirmed_ResponsePDU =
+        [$invokeID=113, $confirmedServiceResponse=response_113_service];
+    event mms_pdu(c, F, [$confirmed_ResponsePDU=response_113]);
 }

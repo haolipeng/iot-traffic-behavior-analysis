@@ -48,8 +48,14 @@ event zeek_init() {
         $typeSpecification=[$boolean=T]
     ];
 
-    event getVariableAccessAttributesRequest(c, "orig_to_resp", 801, success_request);
-    event getVariableAccessAttributesResponse(c, "resp_to_orig", 801, success_response);
+    local request_801_service: ConfirmedServiceRequest = [$getVariableAccessAttributes=success_request];
+    local request_801: Confirmed_RequestPDU =
+        [$invokeID=801, $confirmedServiceRequest=request_801_service];
+    event mms_pdu(c, T, [$confirmed_RequestPDU=request_801]);
+    local response_801_service: ConfirmedServiceResponse = [$getVariableAccessAttributes=success_response];
+    local response_801: Confirmed_ResponsePDU =
+        [$invokeID=801, $confirmedServiceResponse=response_801_service];
+    event mms_pdu(c, F, [$confirmed_ResponsePDU=response_801]);
 
     local error_request: GetVariableAccessAttributes_Request = [
         $name=error_name
@@ -59,6 +65,9 @@ event zeek_init() {
         $serviceError=[$errorClass=[$definition=ServiceError_object_undefined]]
     ];
 
-    event getVariableAccessAttributesRequest(c, "orig_to_resp", 802, error_request);
-    event confirmedErrorPDU_evt(c, "resp_to_orig", 802, error_response);
+    local request_802_service: ConfirmedServiceRequest = [$getVariableAccessAttributes=error_request];
+    local request_802: Confirmed_RequestPDU =
+        [$invokeID=802, $confirmedServiceRequest=request_802_service];
+    event mms_pdu(c, T, [$confirmed_RequestPDU=request_802]);
+    event mms_pdu(c, F, [$confirmed_ErrorPDU=error_response]);
 }

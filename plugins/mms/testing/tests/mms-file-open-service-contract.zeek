@@ -46,8 +46,14 @@ event zeek_init() {
         $fileAttributes=[$sizeOfFile=+1024]
     ];
 
-    event fileOpenRequest(c, "orig_to_resp", 1001, request);
-    event fileOpenResponse(c, "resp_to_orig", 1001, response);
+    local request_1001_service: ConfirmedServiceRequest = [$fileOpen=request];
+    local request_1001: Confirmed_RequestPDU =
+        [$invokeID=1001, $confirmedServiceRequest=request_1001_service];
+    event mms_pdu(c, T, [$confirmed_RequestPDU=request_1001]);
+    local response_1001_service: ConfirmedServiceResponse = [$fileOpen=response];
+    local response_1001: Confirmed_ResponsePDU =
+        [$invokeID=1001, $confirmedServiceResponse=response_1001_service];
+    event mms_pdu(c, F, [$confirmed_ResponsePDU=response_1001]);
     event connection_state_remove(c);
 
     if(c?$mms_file_handles)

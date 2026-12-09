@@ -47,8 +47,14 @@ event zeek_init() {
         $moreFollows=F
     ];
 
-    event getNameListRequest(c, "orig_to_resp", 701, domain_request);
-    event getNameListResponse(c, "resp_to_orig", 701, success_response);
+    local request_701_service: ConfirmedServiceRequest = [$getNameList=domain_request];
+    local request_701: Confirmed_RequestPDU =
+        [$invokeID=701, $confirmedServiceRequest=request_701_service];
+    event mms_pdu(c, T, [$confirmed_RequestPDU=request_701]);
+    local response_701_service: ConfirmedServiceResponse = [$getNameList=success_response];
+    local response_701: Confirmed_ResponsePDU =
+        [$invokeID=701, $confirmedServiceResponse=response_701_service];
+    event mms_pdu(c, F, [$confirmed_ResponsePDU=response_701]);
 
     local vmd_request: GetNameList_Request = [
         $extendedObjectClass=[$objectClass=ObjectClass_namedVariableList],
@@ -59,6 +65,9 @@ event zeek_init() {
         $serviceError=[$errorClass=[$access=ServiceError_object_access_denied]]
     ];
 
-    event getNameListRequest(c, "orig_to_resp", 702, vmd_request);
-    event confirmedErrorPDU_evt(c, "resp_to_orig", 702, error_response);
+    local request_702_service: ConfirmedServiceRequest = [$getNameList=vmd_request];
+    local request_702: Confirmed_RequestPDU =
+        [$invokeID=702, $confirmedServiceRequest=request_702_service];
+    event mms_pdu(c, T, [$confirmed_RequestPDU=request_702]);
+    event mms_pdu(c, F, [$confirmed_ErrorPDU=error_response]);
 }
