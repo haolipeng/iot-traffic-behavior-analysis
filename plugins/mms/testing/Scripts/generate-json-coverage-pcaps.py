@@ -59,6 +59,21 @@ members = context(1, member * 257, constructed=True)
 attributes = confirmed(True, context(12, context(0, b"\xff") + members, constructed=True))
 emit("named_list_member_limit", 12, ((1, attributes),))
 
+# The same call ID is reused after each completed exchange.
+# Both arrays are valid TypeSpecifications. The second exceeds the log projection depth by one.
+gva_exchanges = []
+for array_depth in (16, 17):
+    name = context(0, f"FixtureArray{array_depth}".encode("ascii"))
+    request = confirmed(False, context(6, context(0, name, constructed=True), constructed=True))
+    element_type = context(3)
+    for _ in range(array_depth):
+        element_type = context(1, context(1, b"\x01") + context(2, element_type, constructed=True),
+                               constructed=True)
+    response_body = context(0, b"\x00") + context(2, element_type, constructed=True)
+    response = confirmed(True, context(6, response_body, constructed=True))
+    gva_exchanges.extend(((0, request), (1, response)))
+emit("gva_type_depth_limit", 6, gva_exchanges)
+
 vas = context(1, context(0, b"RPT"), constructed=True)
 report_body = vas + context(0, value * 2050, constructed=True)
 report = context(3, context(0, report_body, constructed=True), constructed=True)

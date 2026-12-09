@@ -21,6 +21,19 @@ event ready()
            "actual/variable_list_truncation_reason", "\"variable_limit\"");
     expect(one(compared("report-result-limit"), "report limit"), "actual/original_count", "2048");
 
+    local attributes = compared("gva-type-depth-limit");
+    expect_count(attributes, 4, "GetVariableAccessAttributes exchanges");
+    local responses = select_rows(attributes, "pdu_type", "\"confirmed_response\"");
+    expect_count(responses, 2, "GetVariableAccessAttributes responses");
+    expect(responses[0], "actual/type_description_tree/kind", "\"array\"");
+    expect(responses[0], "actual/type_parse_error", "<missing>");
+    local depth_error = "\"type_description depth exceeded\"";
+    expect(responses[1], "expected/type_parse_error", depth_error);
+    expect(responses[1], "actual/type_parse_error", depth_error);
+    expect(responses[1], "actual/mms_deletable", "false");
+    expect(responses[1], "actual/type_description", "<missing>");
+    expect(responses[1], "actual/type_description_tree", "<missing>");
+
     local generalized = one(compared("read-generalized-time"), "GeneralizedTime");
     expect(generalized, "actual/results",
            "[{\"data\":{\"tag\":11,\"type\":\"unknown\",\"value_hex\":\"32303234303130313132303030305a\"},\"success\":true},{\"data\":{\"type\":\"boolean\",\"value\":true},\"success\":true}]");
@@ -59,6 +72,7 @@ for name in initiate-upload-sequence upload-segment terminate-upload-sequence re
 done
 mms-replay-data compare read-result-limit "$root/mms-expect-service-read-result-limit" read
 mms-replay-data compare named-list-member-limit "$root/mms-expect-service-named-list-member-limit" get_named_variable_list_attributes
+mms-replay-data compare gva-type-depth-limit "$root/mms-expect-service-gva-type-depth-limit" get_variable_access_attributes
 mms-replay-data compare report-result-limit "$root/mms-expect-service-report-result-limit" information_report
 mms-replay-data compare read-generalized-time "$root/mms-expect-service-read-generalized-time" read
 mms-replay-data compare read-real "$root/mms-expect-service-read-real" read

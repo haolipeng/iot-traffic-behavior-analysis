@@ -79,6 +79,18 @@ together. Build the MMS plugin in that checkout before running a replay.
 The SSH form uses batch-mode SSH/SCP from the Suricata host. It removes the
 remote scratch directory after a successful copy and reports it on failure.
 
+From plugins/mms/testing, generate the synthetic service and boundary PCAPs
+using the session template from the suricata-verify checkout.
+
+  python3 Scripts/generate-json-coverage-pcaps.py "$SURICATA_VERIFY_DIR/util/generate_mms_service_pcaps.py" "$FIXTURES"
+
+Replay the generated mms-expect-service-gva-type-depth-limit/input.pcap with
+--log-pdu-json and compare --service get_variable_access_attributes. The
+16-level array produces a type tree. The 17-level array produces
+type_parse_error="type_description depth exceeded" and omits the type
+description and tree. The mms-pdu-json-coverage BTest checks both responses
+from the replay under $MMS_JSON_SYNTHETIC_REPLAYS.
+
 
 BTest can use `mms-replay-data MODE SAMPLE SOURCE [ARGS...]` to write one
 named JSON line per input. The `compare` mode takes a replay directory and
