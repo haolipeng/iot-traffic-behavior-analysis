@@ -1,225 +1,32 @@
-# 事件分析层：从 `mms_pdu` 到 `mms.log`
-
-第二篇里，C++ 已经把 MMS 数据「翻译」成 Zeek 能读的结构，并触发一个总事件 `mms_pdu`。
-
-你可以把这一步理解成：**快递员把一个大包裹送到了脚本层门口。第三篇要讲的，就是这个包裹怎么被拆开、分类、最后记进日志。**
-
-> 包裹已经送到了（`mms_pdu`），脚本层接下来具体做什么？
-
-## 1. 几份脚本，各干一件事
-
-整个插件做三件事：
-
-```text
-接入 Zeek  →  解析 MMS 数据  →  生成事件和日志
-```
-
-前两篇讲完了前两步；**本篇只讲最后一步**。
-
-涉及几类主要脚本，分工很简单：
-
-```text
-events.zeek         分拣包裹：判断 PDU 类型，触发服务级入口事件
-pairing.zeek        缓存请求、匹配并终结调用、路由 ConfirmedError
-main.zeek           记总账：一条连接最后写一条 mms.log
-var_access.zeek 等      记明细：读写变量等单独写专项日志
-```
-
-打个比方：
-
-```text
-C++ 层          把二进制变成「结构化包裹」，喊一声 mms_pdu
-events.zeek     打开包裹，按类型分拣（读请求、写响应、设备上报……）
-pairing.zeek    遇到有取件号的请求/响应时，把上下文配齐
-main.zeek       把设备名、协议版本等信息记在同一张「连接档案」上，连接结束归档
-```
-
-## 2. `events.zeek` 与 `pairing.zeek`：分拣和配对分开
-
-`plugin/scripts/events.zeek` **自己不写日志**，主要负责把 `mms_pdu` 按类型分发到服务级入口事件。`mms_pdu` 按连接分配序号，再同步调用 `pairing.zeek` 处理 Confirmed 调用。
-
-```mermaid
-flowchart TB
-    subgraph dispatch ["events.zeek：分拣"]
-        A["声明服务级/变量级事件"]
-        B["mms_pdu 入口"]
-        C["按 PDU 类型触发 readRequest/writeResponse 等"]
-        A --> B --> C
-    end
-    B --> P["pairing.zeek<br/>登记请求、匹配并终结调用"]
-    P --> L["匹配结果用于业务事件与逐 PDU 日志"]
-```
-
-这里的「储物柜」是什么？后面第 4 节会讲——用来**暂存请求，等响应来了再配对**。
-
-拆出来的事件，粒度分三档，越来越细：
+# MMS 解析与配对架构
 
 ```mermaid
 flowchart LR
-    S["粗：服务级<br/>「这是一次读请求」"]
-    V["细：变量级<br/>「读了哪个变量、值是多少」"]
-    P["配对级<br/>「请求和响应凑齐了一起给你」"]
-    S --> V
-    S --> P
+    TCP --> TPKT --> COTP --> SESS --> PRES
+    PRES --> MMS["MMS analyzer"]
+    PRES --> ACSE --> MMS
+    MMS --> Decode["BER 解码与 Zeek record 转换"]
+    Decode --> PDU["mms_pdu"]
+    PDU --> Service["公开服务事件"]
+    PDU --> Pairing["Confirmed 调用配对"]
+    Service --> Summary["连接摘要与直接投影"]
+    Pairing --> Detail["配对明细与逐 PDU 日志"]
 ```
 
-## 3. 总入口 `mms_pdu`：先看包裹是哪一类
+PRES 根据表示层上下文交付 MMS 载荷。ACSE 也可转交会话建立时携带的应用数据。`Plugin.cc` 把 `MMS` 和从抽象语法 OID `1.0.9506.2.1` 生成的 `ISO_1_0_9506_2_1` 注册到同一个 analyzer 实现。[MMS 注册](../plugin/src/Plugin.cc) · [PRES 分发](../../pres/plugin/src/Analyzer.cc) · [ACSE 分发](../../acse/plugin/src/Analyzer.cc)
 
-C++ 每解析出一个 MMS PDU，就触发一次 `mms_pdu`。脚本里的处理函数相当于**分拣员：先看标签，再送到对应窗口**。
+| 入口 | 职责 |
+| --- | --- |
+| [`Analyzer::DeliverPacket`](../plugin/src/Analyzer.cc) | 接收上游交付的载荷和实际发送方向。常规路径依次执行 `ber_decode`、ASN.1 约束检查、Zeek record 转换。部分兼容分支会归一化后重新解码，或从可识别的 Confirmed 响应恢复日志投影。只要生成了 Zeek PDU，就会投递 `mms_pdu`。 |
+| [`asn1c/`](../plugin/src/asn1c/) · [`process.cc`](../plugin/src/process.cc) · [`types.zeek`](../plugin/scripts/types.zeek) | 分别定义 BER 解码所用的 C 结构、C 到 Zeek 值的转换和脚本层 record。改动字段时核对 `AssignField` 与 record 定义。 |
+| [`events.zeek`](../plugin/scripts/events.zeek) · [`pairing.zeek`](../plugin/scripts/pairing.zeek) | 识别 PDU、分配连接内序号、同步匹配并保存调用结果，再投递公开事件和日志所需的上下文。原生事件签名见 [`events.bif`](../plugin/src/events.bif)。 |
+| [`main.zeek`](../scripts/main.zeek) · [`scripts/`](../scripts/) | Identify 和 Initiate 事件填充连接摘要，连接结束时把已积累的摘要写到 `mms.log`。变量访问、文件服务、解析诊断和逐 PDU 记录各有独立日志。 |
 
-```mermaid
-flowchart TD
-    Start(["收到 mms_pdu"]) --> Initiate["连接握手类<br/>Initiate 请求/响应/错误"]
-    Start --> CReq["客户端请求类<br/>读、写、名称列表查询（GetNameList）……"]
-    Start --> CRes["服务端响应类<br/>读结果、写结果、Identify……"]
-    Start --> CErr["出错类"]
-    Start --> Unconf["设备主动上报类<br/>不需要回应"]
+## Confirmed 调用的状态
 
-    Initiate --> I1["initiateRequestPdu 等"]
-    CReq --> R1["readRequest / writeRequest …"]
-    CRes --> S1["readResponse / IdentifyResponse …"]
-    CErr --> E1["confirmedErrorPDU_evt"]
-    Unconf --> U1["informationReport_evt"]
-```
+- 请求按**连接、请求方向、`invokeID`**登记。`orig_to_resp` 和 `resp_to_orig` 取自报文发送方，连接两端都可以发起请求。
+- 响应查找反方向的同号请求，并校验服务。错服务响应保留待配对请求。独立 ConfirmedError 从可信请求取得服务。同向同号请求重叠时，服务相符的响应或独立错误各终结一次，关联状态保持 `ambiguous`，直到该组待完成调用耗尽。
+- 匹配状态和可信请求上下文在终结前保存。Read 响应优先用自己的变量说明，缺少说明时用已匹配请求。Write 响应从匹配请求取得对象和值。连接结束后清理剩余调用。
+- 文件服务按 PDU 顺序投影。FileOpen 响应建立句柄到路径的关联，FileRead 请求回填路径，FileClose 响应先写路径再释放句柄。[文件服务实现](../scripts/file_service.zeek)
 
-读代码时会看到 `?$` 和 `$`：
-
-```text
-?$   「这个字段在不在？」—— 先判断是哪种包裹
-$    「取出这个字段」—— 再往里看具体内容
-```
-
-因为 MMS PDU 有多种形态（读、写、上报……），不能假定每个字段都存在，所以要先问再取。
-
-## 4. `invokeID`：给请求响应配对用的「取件号」
-
-很多 MMS 操作是「你发请求，我等响应」。两边怎么对上号？靠 **`invokeID`**——可以把它想成**取件号**：
-
-```text
-客户端发出读请求，取件号 = 42
-服务端返回读响应，取件号也是 42  →  一对
-```
-
-但有时响应里信息不全（比如读响应里可能不带「读了哪些变量」），所以 `pairing.zeek` 在收到**请求**时，先把整份请求存进 connection 上的表；**响应**到了，再按取件号把请求翻出来对照。
-
-具体会在这些场景里用到：
-
-- **读变量时，响应可能只带结果不带变量清单。** `Read_Request` 里有一个 `specificationWithResult` 开关；当它为 `false` 时，`Read_Response` 可以只返回一组 `AccessResult`，也就是「第 0 个结果成功、第 1 个结果失败」，但不重复说明第 0 个、第 1 个分别是哪两个变量。脚本就要用 `invokeID` 找回原始读请求，再按顺序把结果对回变量名。
-- **写变量时，响应通常只说明每项写入成功还是失败。** 变量名和写入值在 `Write_Request` 里，`Write_Response` 里更多是按顺序返回成功/失败结果。所以脚本总是先缓存写请求，响应到达后再把「写了谁、写了什么」和「写成没写成」拼起来。
-- **`GetNameList`、变量属性查询（`GetVariableAccessAttributes`）、变量列表属性查询（`GetNamedVariableListAttributes`）这类服务需要请求上下文。** 响应里有查询结果，但日志里还需要知道当初查的是哪个范围、哪类对象或哪个变量；如果返回的是 confirmed error，响应里更主要是错误信息，也要靠 `invokeID` 找回原请求，才能知道这次失败对应哪个业务查询。
-- **同一条连接上可能同时挂着多个 confirmed 请求。** 响应不一定紧跟着上一条请求回来，`invokeID` 就是避免把 A 请求的响应错配到 B 请求上的编号。
-
-```mermaid
-sequenceDiagram
-    participant 分发 as mms_pdu
-    participant 配对 as pairing.zeek
-    participant 表 as connection 上的待配对表
-    participant 投影 as 业务明细和逐 PDU 日志
-
-    分发->>配对: Confirmed 请求，invokeID 42
-    配对->>表: 按请求方向和 invokeID 登记
-    分发->>配对: Confirmed 响应，invokeID 42
-    配对->>表: 查找反向同号请求并检查服务
-    配对->>配对: 保存匹配状态和可信请求上下文
-    配对->>表: 终结该调用
-    配对-->>投影: 投递保存的结果
-```
-
-每个连接的 `mms_pending_calls` 由 `pairing.zeek` 声明，按请求方向和 `invokeID` 保存 Confirmed 请求。普通响应需与待配对调用的服务相符，服务不符时保留待配对调用。独立 ConfirmedError 从可信请求取得关联服务。一个请求终结后，同方向可以重用该调用号。同方向的同号请求发生重叠时，服务相符的响应或独立错误各终结一次调用，关联状态记为 `ambiguous`。连接结束后清理剩余请求。
-
-文件服务按 PDU 顺序处理 `mms_file_handles`。配对成功的 FileOpen 响应建立句柄到路径的关联。FileRead 和 FileClose 用句柄回填路径，FileClose 响应写完明细后释放句柄。
-
-## 5. 再拆一层：从一个读请求到「读了哪个变量」
-
-一个「读请求」PDU 里可能包含**多个变量**。脚本还会再拆一层，变成「单个变量」的事件，方便后续写日志或做分析。
-
-下面几块不是连续流程，而是几类独立的拆分路径。
-
-**Read 路径：**
-
-```mermaid
-flowchart TB
-    RR --> VR["拆成变量请求"]
-    RS["Confirmed Read 响应"] --> Lookup["使用响应自带的变量说明或已匹配请求"]
-    Lookup --> VResp["生成读结果事件"]
-```
-
-**Write 路径：**
-
-```mermaid
-flowchart TB
-    WR --> WVReq["拆成写请求事件"]
-    WRes["Confirmed Write 响应"] --> WLookup["使用已匹配请求中的对象和值"]
-    WLookup --> WVResp["生成写结果事件"]
-```
-
-**InformationReport 路径：**
-
-```mermaid
-flowchart TB
-    IR["informationReport"] --> RCheck["读取结果列表"]
-    RCheck --> VRep["生成变量上报事件"]
-```
-
-**`GetNameList` 等配对服务路径：**
-
-```mermaid
-flowchart TB
-    PR["Confirmed 请求"] --> PCache["登记请求"]
-    PS["Confirmed 响应"] --> PLookup["使用已匹配请求"]
-    PLookup --> PEvt["生成配对事件"]
-```
-
-两种模式别搞混：
-
-```text
-有取件号（confirmed）     一问一答，请求和响应要配对
-无取件号（unconfirmed）   设备自己推数据过来，没有对应的「问」
-```
-
-## 6. `main.zeek`：连接结束，写一条总日志
-
-`events.zeek` 负责分发；`pairing.zeek` 负责配对；`main.zeek` 负责**记连接级别的摘要**，输出到 `mms.log`。
-
-不是来一个 PDU 写一行日志，而是：
-
-```text
-连接进行中   Identify、Initiate 等事件陆续把设备名、协议版本填进 c$mms_info
-连接结束时   把攒好的信息一次性写入 mms.log
-```
-
-```text
-IdentifyResponse      → 设备厂商、型号、版本
-initiateResponsePdu   → 协议版本、支持的服务
-connection_state_remove → 写 mms.log
-```
-
-## 7. 其他日志：记「明细」
-
-变量读了什么、写了什么、`GetNameList` 返回了哪些对象——这些细节不在 `mms.log` 里，而在专项日志中：
-
-```text
-var_access.zeek         变量读写明细
-name_list.zeek          GetNameList
-var_attributes.zeek     GetVariableAccessAttributes
-varlist_attributes.zeek GetNamedVariableListAttributes
-```
-
-`mms.log` 是**连接摘要**；这些是**操作明细**。先掌握 `events.zeek` + `pairing.zeek` + `main.zeek` 即可。
-
-## 8. 小结
-
-用一句话串起来：
-
-```text
-mms_pdu 到货 → events.zeek 分发 → pairing.zeek 配对 → var_access.zeek 等记操作明细
-                            ↘ main.zeek 记连接摘要 → mms.log
-```
-
-三篇文档的关系：
-
-```text
-第一篇   Zeek 怎么加载这个插件
-第二篇   二进制 MMS 怎么变成 Zeek 数据结构
-第三篇   数据结构怎么变成事件和日志（本篇）
-```
+日志字段、关联键和主动注入方式见 [MMS 日志与事件兼容契约](05-field-compatibility-migration.md)。
