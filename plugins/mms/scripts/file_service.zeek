@@ -176,40 +176,27 @@ event zeek_init() &priority=5
         $path="mms_file_service"]);
 }
 
-event fileOpenResponse(c: connection, direction: string, invokeID: int, pdu: FileOpen_Response, pdu_seq: count) {
-    local choice = take_call(c, direction, invokeID, "file_open", pdu_seq == 0);
-    if (!log_file_service || !choice?$fileOpen)
-        return;
-
+function log_file_open(c: connection, direction: string, invokeID: int,
+                       request: FileOpen_Request, response: FileOpen_Response, pdu_seq: count) {
     if(! c?$mms_file_handles)
         c$mms_file_handles = table();
 
-    local request = choice$fileOpen;
     local file_path = fileName_to_string(request$fileName);
-    local file_handle = pdu$frsmID;
+    local file_handle = response$frsmID;
     c$mms_file_handles[file_handle] = file_path;
 
     local result_fields = mms_result_fields();
     write_file_service(c, direction, invokeID, "file_open", file_handle, file_path, result_fields, pdu_seq);
 }
 
-event fileReadRequest(c: connection, direction: string, invokeID: int, pdu: FileRead_Request, pdu_seq: count) {
-    if(! log_file_service)
-        return;
-
-    local file_handle = pdu;
+function log_file_read(c: connection, direction: string, invokeID: int, file_handle: int, pdu_seq: count) {
     local file_path = file_handle_path(c, file_handle);
     local result_fields = file_handle_result(c, file_handle);
 
     write_file_service(c, direction, invokeID, "file_read", file_handle, file_path, result_fields, pdu_seq);
 }
 
-event fileCloseResponse(c: connection, direction: string, invokeID: int, pdu: FileClose_Response, pdu_seq: count) {
-    local choice = take_call(c, direction, invokeID, "file_close", pdu_seq == 0);
-    if (!log_file_service || !choice?$fileClose)
-        return;
-
-    local file_handle = choice$fileClose;
+function log_file_close(c: connection, direction: string, invokeID: int, file_handle: int, pdu_seq: count) {
     local file_path = file_handle_path(c, file_handle);
     local result_fields = file_handle_result(c, file_handle);
 
@@ -217,6 +204,23 @@ event fileCloseResponse(c: connection, direction: string, invokeID: int, pdu: Fi
 
     if(c?$mms_file_handles && file_handle in c$mms_file_handles)
         delete c$mms_file_handles[file_handle];
+}
+
+# Process all handle operations in the same PDU order.
+event project_confirmed_pdu(c: connection, direction: string, pdu: MMSpdu, pdu_seq: count,
+                            metadata: ServiceMetadata, choice: ConfirmedServiceRequest) {
+    if (!log_file_service)
+        return;
+
+    if (metadata$service == "file_read" && pdu?$confirmed_RequestPDU)
+        log_file_read(c, direction, metadata$invoke_id, pdu$confirmed_RequestPDU$confirmedServiceRequest$fileRead, pdu_seq);
+    else if (pdu?$confirmed_ResponsePDU) {
+        local response = pdu$confirmed_ResponsePDU$confirmedServiceResponse;
+        if (response?$fileOpen && choice?$fileOpen)
+            log_file_open(c, direction, metadata$invoke_id, choice$fileOpen, response$fileOpen, pdu_seq);
+        else if (response?$fileClose && choice?$fileClose)
+            log_file_close(c, direction, metadata$invoke_id, choice$fileClose, pdu_seq);
+    }
 }
 
 event fileDeleteRequest(c: connection, direction: string, invokeID: int, pdu: FileDelete_Request, pdu_seq: count) {
@@ -258,7 +262,14 @@ event obtainFileRequest(c: connection, direction: string, invokeID: int, pdu: Ob
     write_obtain_file_service(c, direction, invokeID, pdu, pdu_seq);
 }
 
-event connection_state_remove(c: connection) {
-    if(c?$mms_file_handles)
+global clear_file_handles: event(c: connection);
+
+event clear_file_handles(c: connection) {
+    if (c?$mms_file_handles)
         delete c$mms_file_handles;
+}
+
+event connection_state_remove(c: connection) {
+    if (c$mms_pdu_seq > 0)
+        event clear_file_handles(c);
 }

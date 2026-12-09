@@ -1,6 +1,4 @@
 @load base/protocols/conn/removal-hooks
-# 配对缓存字段必须先声明，随后本文件才能声明并分发其他模块会处理的事件。
-@load ./pairing_state
 
 module mms;
 
@@ -124,9 +122,6 @@ export {
     ## One observation for each decoded PDU when log_pdu is enabled.
     global pdu_decoded: event(c: connection, direction: string, pdu_seq: count, ts: time,
                               metadata: ServiceMetadata);
-    global observe_call: event(c: connection, direction: string, pdu: MMSpdu, pdu_seq: count,
-                               ts: time, metadata: ServiceMetadata);
-    global retire_call: event(c: connection, direction: string, metadata: ServiceMetadata);
 
     # =====================================================================
     # The trailing sequence is zero for callers that raise a service event directly.
@@ -377,6 +372,9 @@ function service_metadata(pdu: MMSpdu): ServiceMetadata {
     return [$pdu_type="unknown", $service="-"];
 }
 
+global process_pdu: function(c: connection, direction: string, pdu: MMSpdu,
+                             pdu_seq: count, ts: time, metadata: ServiceMetadata);
+
 # =====================================================================
 # 将通用 MMSpdu 映射为其所包含的具体 PDU 类型。
 # =====================================================================
@@ -385,12 +383,7 @@ event mms::mms_pdu(c: connection, is_orig: bool, pdu: MMSpdu) {
     ++c$mms_pdu_seq;
     local pdu_seq = c$mms_pdu_seq;
     local metadata = service_metadata(pdu);
-    if (pdu?$var_attributes_response && pdu?$confirmed_ResponsePDU &&
-        pdu$confirmed_ResponsePDU$confirmedServiceResponse?$getVariableAccessAttributes)
-        pdu$confirmed_ResponsePDU$confirmedServiceResponse$getVariableAccessAttributes$has_pdu_projection = T;
-    # Keep observation, business dispatch and retirement in the same queue.
-    if (log_pdu || pdu?$confirmed_RequestPDU || pdu?$var_attributes_response)
-        event observe_call(c, direction, pdu, pdu_seq, network_time(), metadata);
+    process_pdu(c, direction, pdu, pdu_seq, network_time(), metadata);
 
     # Initiate 阶段（MMS 会话建立，非底层 TCP 连接）。
     if(pdu ?$ initiate_RequestPDU) {
@@ -652,9 +645,6 @@ event mms::mms_pdu(c: connection, is_orig: bool, pdu: MMSpdu) {
             pdu_seq
         );
     }
-
-    if (pdu?$confirmed_ResponsePDU || pdu?$confirmed_ErrorPDU)
-        event retire_call(c, direction, metadata);
 }
 
 # =====================================================================
