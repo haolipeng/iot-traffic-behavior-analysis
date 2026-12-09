@@ -36,7 +36,8 @@ if [[ ! -v ZEEK_PLUGIN_PATH ]]; then
 fi
 
 pres_build=$mms_dir/../pres/build
-if [[ -r "$pres_build/__zeek_plugin__" && -r "$pres_build/scripts/__load__.zeek" ]] &&
+if [[ -r "$pres_build/__zeek_plugin__" &&
+      ( -r "$pres_build/scripts/__preload__.zeek" || -r "$pres_build/scripts/__load__.zeek" ) ]] &&
     compgen -G "$pres_build/lib/OSS-PRES.*" >/dev/null; then
     plugin_path=$pres_build${plugin_path:+:$plugin_path}
 fi

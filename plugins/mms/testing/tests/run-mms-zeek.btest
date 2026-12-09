@@ -1,0 +1,41 @@
+# @TEST-DOC: Prefer a checkout's complete PRES build over the installed plugin.
+# @TEST-EXEC: bash check.sh
+
+# @TEST-START-FILE check.sh
+set -euo pipefail
+
+mms="$PWD/checkout/plugins/mms"
+pres="$mms/../pres/build"
+launcher="$mms/testing/Scripts/run-mms-zeek"
+mkdir -p "$mms/testing/Scripts" "$mms/build"/{lib,scripts} "$pres"/{lib,scripts} bin
+cp "$PACKAGE/../testing/Scripts/run-mms-zeek" "$launcher"
+cp zeek zeek-config bin/
+chmod +x bin/zeek bin/zeek-config
+touch "$mms/build/__zeek_plugin__" "$mms/build/scripts/__load__.zeek" "$mms/build/lib/OSS-MMS.so"
+touch "$pres/__zeek_plugin__" "$pres/scripts/__preload__.zeek" "$pres/lib/OSS-PRES.so"
+
+expect_path() {
+    printf '%s\n' "$1" > expected
+    env -u ZEEK_PLUGIN_PATH bash "$launcher" "$PWD/bin/zeek" > actual
+    diff -u expected actual
+}
+
+expect_path "$mms/build:$pres:$PWD/installed-plugins"
+
+mv "$pres/scripts/__preload__.zeek" "$pres/scripts/__load__.zeek"
+expect_path "$mms/build:$pres:$PWD/installed-plugins"
+
+mv "$pres/lib/OSS-PRES.so" disabled-pres.so
+expect_path "$mms/build:$PWD/installed-plugins"
+# @TEST-END-FILE
+
+# @TEST-START-FILE zeek
+#!/bin/sh
+printf '%s\n' "$ZEEK_PLUGIN_PATH"
+# @TEST-END-FILE
+
+# @TEST-START-FILE zeek-config
+#!/bin/sh
+test "$1" = --plugin_dir || exit 1
+printf '%s/installed-plugins\n' "$PWD"
+# @TEST-END-FILE
