@@ -1,0 +1,976 @@
+{
+  "schemaVersion": 1,
+  "frameworkVersion": "0.0.8",
+  "platforms": [
+    "codex"
+  ],
+  "files": [
+    {
+      "path": ".agents/skills/modus-init/SKILL.md",
+      "sha256": "878d7923a04799e014f72f1b987422a5e0fc8f6da1b6076e84e20b9ae4a3b021",
+      "template": "skills/modus-init/SKILL.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/agents/openai.yaml",
+      "sha256": "1dfe8133808cd2d7dde881346a6c0f22d728b1566c8d6c260779bbecf91470bb",
+      "template": "skills/modus-init/agents/openai.yaml"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/context-continuity.md",
+      "sha256": "a0257f5adc8243582f3c58522312dd1e0b913450ad7183d96397822eea3012f5",
+      "template": "skills/modus-init/references/authoring/context-continuity.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/cross-domain.md",
+      "sha256": "0c47c0752b2ff3d45d2e153385597c6a065f587e08caa37c40cf1636b2c774ca",
+      "template": "skills/modus-init/references/authoring/cross-domain.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/domain-worker-prompt.md",
+      "sha256": "d510d0c80154bdab7289831d84f810388755283f7dd833546fd0e6d82fb31267",
+      "template": "skills/modus-init/references/authoring/domain-worker-prompt.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/evidence/index.md",
+      "sha256": "1e0d3373f1f2f5cda1571cae21439230355c98eeffff4053aaff42190a2a527d",
+      "template": "skills/modus-init/references/authoring/evidence/index.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/evidence/language-adapters/dotnet.md",
+      "sha256": "8c4fffb60c6aa6f2ca2d72f02bc39cd6b3c6ea3b6cdaffc88462f0d65c8a97b2",
+      "template": "skills/modus-init/references/authoring/evidence/language-adapters/dotnet.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/evidence/language-adapters/generic.md",
+      "sha256": "c851800fdac32c0c07be92d6b8ea3684ea9eb44627734652ce8483a6a53e36e8",
+      "template": "skills/modus-init/references/authoring/evidence/language-adapters/generic.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/evidence/language-adapters/go.md",
+      "sha256": "64124a7ae194dccb7addbe41496c725ea69c7f2d9abed2c52a86dd43270975fd",
+      "template": "skills/modus-init/references/authoring/evidence/language-adapters/go.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/evidence/language-adapters/iac.md",
+      "sha256": "220aaa4ba1a8313e79c537af5f811e9221ab3c57076f197360c1144bb75d1ae8",
+      "template": "skills/modus-init/references/authoring/evidence/language-adapters/iac.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/evidence/language-adapters/index.md",
+      "sha256": "dfbc66d8c5814b3f42f5bdac9f280e102fb91eff8d3c0876acfb56f2ced02936",
+      "template": "skills/modus-init/references/authoring/evidence/language-adapters/index.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/evidence/language-adapters/java.md",
+      "sha256": "2f0314510827743bacf91843d48fd14ab0927baa47e6fdf8b38685b96e301b32",
+      "template": "skills/modus-init/references/authoring/evidence/language-adapters/java.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/evidence/language-adapters/kotlin.md",
+      "sha256": "82d5c6fb73c3c0734c918ace0bfa6342e6c5109e0b1db00dfdd4b34b9fafcfba",
+      "template": "skills/modus-init/references/authoring/evidence/language-adapters/kotlin.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/evidence/language-adapters/native.md",
+      "sha256": "675694dd42023d3b9f2ed1d0487a048d29414f6567b03d4209d9c89559d2b733",
+      "template": "skills/modus-init/references/authoring/evidence/language-adapters/native.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/evidence/language-adapters/php.md",
+      "sha256": "7dfa191e53d47e2bb17c6c828d975f98e1e68bc7cd11ab3989ec96b1389f5225",
+      "template": "skills/modus-init/references/authoring/evidence/language-adapters/php.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/evidence/language-adapters/python.md",
+      "sha256": "5ece08cc790de36a244605e9e131cf7b469b5ef142bb5467b3c8375447b6eb58",
+      "template": "skills/modus-init/references/authoring/evidence/language-adapters/python.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/evidence/language-adapters/rust.md",
+      "sha256": "196807a964be695886a84675b4146d900fd158fc8ec02a83845029d090748b4d",
+      "template": "skills/modus-init/references/authoring/evidence/language-adapters/rust.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/evidence/language-adapters/typescript.md",
+      "sha256": "cf8f79876f541776d4a26d0abb64ac1512defbc4cd3f3ea8e1270ba06a7245dc",
+      "template": "skills/modus-init/references/authoring/evidence/language-adapters/typescript.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/evidence/machine-packet.md",
+      "sha256": "1fa6759e59ed93a1d34d74db609f92a9e911243ab7eddcef4c2105592147a494",
+      "template": "skills/modus-init/references/authoring/evidence/machine-packet.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/evidence/scenario-closure.md",
+      "sha256": "abd40b5a73fd43055b576e42071084ea577aeb58886a14463829eb91d9c35884",
+      "template": "skills/modus-init/references/authoring/evidence/scenario-closure.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/evidence/scope-modeling.md",
+      "sha256": "35f88842bf8d199cc379a8dc2085870b35a661ee747bc66b02c425f1140fb543",
+      "template": "skills/modus-init/references/authoring/evidence/scope-modeling.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/execution-strategy.md",
+      "sha256": "74ae8e9a53cfa4c8ab681f444bc2425174a8a26ced074dbd50d17a5acdbf5ca8",
+      "template": "skills/modus-init/references/authoring/execution-strategy.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/framework/deliverables/api.md",
+      "sha256": "9845df6dda9b3b24fb8300ac3104725430633a543e7c4ca7b5fc8bbb96c4be01",
+      "template": "skills/modus-init/references/authoring/framework/deliverables/api.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/framework/deliverables/business.md",
+      "sha256": "3ab8973d362ac53c3d805a0e38e330bf582998b48e088bfe588eb3086b386f79",
+      "template": "skills/modus-init/references/authoring/framework/deliverables/business.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/framework/deliverables/collaboration.md",
+      "sha256": "713fa1ecb6d189a4dfccd4af8808e2401c11e534ef9f0b0b550fe76f8d31f998",
+      "template": "skills/modus-init/references/authoring/framework/deliverables/collaboration.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/framework/deliverables/domain.md",
+      "sha256": "859c1cb8352a1b8f702e3e980c6a2792433631441dd3b6b1ce2c4799abbb43ad",
+      "template": "skills/modus-init/references/authoring/framework/deliverables/domain.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/framework/deliverables/infrastructure.md",
+      "sha256": "ac66178bcfc236e467bf59c3601153026fbe8cf079330dc629bcd92524d2f5b1",
+      "template": "skills/modus-init/references/authoring/framework/deliverables/infrastructure.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/framework/deliverables/module.md",
+      "sha256": "e134255437e550a8cc366eaff4d56150cf042cb5f3aa75b80959d81b19a59b90",
+      "template": "skills/modus-init/references/authoring/framework/deliverables/module.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/framework/deliverables/object.md",
+      "sha256": "5074d0a82ee0abcb6c51af3fdc97da060a85ddbe02b8f34825357b33fb434fb5",
+      "template": "skills/modus-init/references/authoring/framework/deliverables/object.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/framework/deliverables/root.md",
+      "sha256": "2e84f25a387206ed4562021a2ca6fc027bec5db1fc90ae594358157523ee3608",
+      "template": "skills/modus-init/references/authoring/framework/deliverables/root.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/framework/deliverables/rule.md",
+      "sha256": "92bd3c5d5db8afbc515cd4166f8633807675870a49f6a62eb4cdc5f093d34d30",
+      "template": "skills/modus-init/references/authoring/framework/deliverables/rule.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/framework/deliverables/state-machine.md",
+      "sha256": "b536cf412aee7a00109740e1ca5cf4101ca8de0ce1c75fa9c7f36b800c37fffa",
+      "template": "skills/modus-init/references/authoring/framework/deliverables/state-machine.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/framework/deliverables/team-standard.md",
+      "sha256": "3702bfeaeedbd7b7038004b8435966968394da5bc15dc8a12db9781d4838658d",
+      "template": "skills/modus-init/references/authoring/framework/deliverables/team-standard.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/framework/deliverables/topics.md",
+      "sha256": "70fb0f1ff53965219c054d25b71d3c6f6f0fa540da91ec303a8d1aa4fe972751",
+      "template": "skills/modus-init/references/authoring/framework/deliverables/topics.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/framework/editorial.md",
+      "sha256": "8402324341be2cf3f4ee5386fa30daf8a6084d9045338f54c621a6ad797f66e6",
+      "template": "skills/modus-init/references/authoring/framework/editorial.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/framework/examples.md",
+      "sha256": "4350ad95cfcba257696688611815e1d3317efd29ddb0f8f8934886dc41ba73ea",
+      "template": "skills/modus-init/references/authoring/framework/examples.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/framework/index.md",
+      "sha256": "db44993ffd45ce6e50a9eb8495673ec02838802e37f9f3986f0bb0a2d9e73544",
+      "template": "skills/modus-init/references/authoring/framework/index.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/framework/layout.md",
+      "sha256": "eaa3c10a562d340f5802486e7fec2194e269a81c89ed296022a544e27240d3d4",
+      "template": "skills/modus-init/references/authoring/framework/layout.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/framework/localization.md",
+      "sha256": "11f6c3fadffb195a31c3d6f11e0e3a185ef8f5c1e3b99f67ab96e2ba6e4e4bd1",
+      "template": "skills/modus-init/references/authoring/framework/localization.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/framework/surface-profiles.md",
+      "sha256": "e7f25611dcdda93169b7f0122e9287887eead1dede23ea91932583393b65ab9a",
+      "template": "skills/modus-init/references/authoring/framework/surface-profiles.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/framework/visual-expression.md",
+      "sha256": "65ee8d342caf1c700fb0ec81fc277ce9063a9655827de9234b1d74f7f734bce1",
+      "template": "skills/modus-init/references/authoring/framework/visual-expression.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/index.md",
+      "sha256": "772032a35880d8032c3b085887d5f9033c43827f7d9fc20015c9b97e3a58f4a2",
+      "template": "skills/modus-init/references/authoring/index.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/parallel-domain-authoring.md",
+      "sha256": "1be13821617700f777bfd615db8572af4b4fa538011c7f05e107285e5d35a746",
+      "template": "skills/modus-init/references/authoring/parallel-domain-authoring.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/publication.md",
+      "sha256": "bcb359c0add8aad1e9718053416ee7d5a426972957684623e13d76e696479c54",
+      "template": "skills/modus-init/references/authoring/publication.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/stages/k1-scope.md",
+      "sha256": "90a08ff6273facd6085d3ad82b9775428555804346cfb286f9463b327e6d9d7c",
+      "template": "skills/modus-init/references/authoring/stages/k1-scope.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/stages/k2-plan.md",
+      "sha256": "8ed80345412b28956fef2434818e1d33af6c3f955672a11e8df976234c1e28d9",
+      "template": "skills/modus-init/references/authoring/stages/k2-plan.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/stages/k3-evidence.md",
+      "sha256": "a03245d5ffa970002624146239f93b0484fe11cbf72068653570013db37aafbc",
+      "template": "skills/modus-init/references/authoring/stages/k3-evidence.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/stages/k4-domain.md",
+      "sha256": "69dd554dd2d727dffac0160ba6b8a431a41d36103e5f6b081cf664718ce39fa6",
+      "template": "skills/modus-init/references/authoring/stages/k4-domain.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/stages/k5-constraints.md",
+      "sha256": "c0f026ff8fa99020be992d9dcc836bb46f93c6089a76766fa3e6b81ea3d09c95",
+      "template": "skills/modus-init/references/authoring/stages/k5-constraints.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/authoring/stages/k6-publish.md",
+      "sha256": "3b13dcf5a8836bc035b6c470608cb766ff2e973e8bb051c1e397207c09e0264f",
+      "template": "skills/modus-init/references/authoring/stages/k6-publish.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/constraint-extraction.md",
+      "sha256": "19e75b9e3b1fe2b8fe6c66fe13ec6924d1f6c8cf616ec68cd052dd8cf9d83cdb",
+      "template": "skills/modus-init/references/constraint-extraction.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/constraint-profiles/adapters/apollo.md",
+      "sha256": "355d1a6499173bc2d8bd5acc4cb6e18ddb6d49cd3c8f5d59488a85a72e69cb94",
+      "template": "skills/modus-init/references/constraint-profiles/adapters/apollo.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/constraint-profiles/adapters/mybatis.md",
+      "sha256": "92c3f007a245870fa97fc0dd5fc9ff13f9bde9e47dba69d42d9a4fbdcffd9adb",
+      "template": "skills/modus-init/references/constraint-profiles/adapters/mybatis.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/constraint-profiles/adapters/mysql.md",
+      "sha256": "925c410ab01bf85e9d0fb79e47dcf95cdfb2ae18aeb30b7e7edf18eb4512510c",
+      "template": "skills/modus-init/references/constraint-profiles/adapters/mysql.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/constraint-profiles/adapters/postgresql.md",
+      "sha256": "7316064b6fdfc91b7826613b731eb528a019dea2fa40ed1cb4fdc3ea17a0a4cf",
+      "template": "skills/modus-init/references/constraint-profiles/adapters/postgresql.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/constraint-profiles/adapters/react.md",
+      "sha256": "d6e7026066d3b9d957e89ed8e66f70d8b11b95c46884d106c1dd7505be1d58e5",
+      "template": "skills/modus-init/references/constraint-profiles/adapters/react.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/constraint-profiles/adapters/spring.md",
+      "sha256": "484ace2d01bc4c734f5acdab595fa3c13b17c1a9032bc519e2338e9e69abe4e2",
+      "template": "skills/modus-init/references/constraint-profiles/adapters/spring.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/constraint-profiles/c.md",
+      "sha256": "c69e580f8b4e8f805c4aff9878cbf451896457c72ebd2175858abb513dd225c9",
+      "template": "skills/modus-init/references/constraint-profiles/c.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/constraint-profiles/capabilities/cache-messaging.md",
+      "sha256": "3c9ad3fa7345a2b0fa387f94604503cc15d1a441581b09103bb88b2153255401",
+      "template": "skills/modus-init/references/constraint-profiles/capabilities/cache-messaging.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/constraint-profiles/capabilities/concurrency.md",
+      "sha256": "fe9ae6f9912698e194b67050ca7e22d5747f74d01b3b81e361e8704e140a6e7a",
+      "template": "skills/modus-init/references/constraint-profiles/capabilities/concurrency.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/constraint-profiles/capabilities/configuration.md",
+      "sha256": "71ee7733844731d36fd43c3ac8531b49524a825640680f689d7b61ce3f24abf9",
+      "template": "skills/modus-init/references/constraint-profiles/capabilities/configuration.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/constraint-profiles/capabilities/database.md",
+      "sha256": "d8d63e31be910e8bedb02768c8af0c7a9a80fe7e50a714f3cd42a5039041e5b3",
+      "template": "skills/modus-init/references/constraint-profiles/capabilities/database.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/constraint-profiles/capabilities/io.md",
+      "sha256": "db853ae2ef5c04532dbb4afc54109fa375f3e28a20611f1cd70b95c64b211b03",
+      "template": "skills/modus-init/references/constraint-profiles/capabilities/io.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/constraint-profiles/composition.md",
+      "sha256": "4a6728c06588f3c2ae67acc6607d55aabff9373eb6cd978f7767e58440b1abcf",
+      "template": "skills/modus-init/references/constraint-profiles/composition.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/constraint-profiles/cpp.md",
+      "sha256": "2e9461e71cc475e05a4f62bc26054c1921bc38fc436d4e12109907f79a957ebe",
+      "template": "skills/modus-init/references/constraint-profiles/cpp.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/constraint-profiles/csharp.md",
+      "sha256": "4faa3c376a79535a3cd46540558f408857c0570d02229e487a29ad324e2dcdb7",
+      "template": "skills/modus-init/references/constraint-profiles/csharp.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/constraint-profiles/dotnet.md",
+      "sha256": "4fa16d959ef014734c8f97ec685ffb91e8a649a9e68eba33b5fa5a0257af09bd",
+      "template": "skills/modus-init/references/constraint-profiles/dotnet.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/constraint-profiles/engineering-types.md",
+      "sha256": "5afd2a88a6de2586dd6ba4c83af817e437fdc15391a4f5ad389aa71e9a94fc6b",
+      "template": "skills/modus-init/references/constraint-profiles/engineering-types.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/constraint-profiles/foundation.md",
+      "sha256": "3e78a97d954a0e45c1b75d21d17b3f8cf840b3b3378b1d877f8f8e93578fb7cf",
+      "template": "skills/modus-init/references/constraint-profiles/foundation.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/constraint-profiles/go.md",
+      "sha256": "42c51bf76f1a2f2059ca7b16c83b04d8d46dbc115b735247daf9dc00f38e53f5",
+      "template": "skills/modus-init/references/constraint-profiles/go.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/constraint-profiles/index.md",
+      "sha256": "cc8ead2bdd160b381ca0f108e8b8b5bdec39c29c18a685f74495fb3a3947bf43",
+      "template": "skills/modus-init/references/constraint-profiles/index.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/constraint-profiles/java.md",
+      "sha256": "19ec2f614c0f704abf523c7857669369ea9e922bd07043b0355ae7a3d9e7d220",
+      "template": "skills/modus-init/references/constraint-profiles/java.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/constraint-profiles/javascript.md",
+      "sha256": "a62044bf380034f179e9a85c3e0e3b368b2c855d868843e04fe72e12532e4139",
+      "template": "skills/modus-init/references/constraint-profiles/javascript.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/constraint-profiles/kotlin.md",
+      "sha256": "6eacde4794d9f3e56201001694cc1d9add00cdc298a10142f86d862b5c6d01a0",
+      "template": "skills/modus-init/references/constraint-profiles/kotlin.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/constraint-profiles/php.md",
+      "sha256": "480ea0541b26cfe5e1b3d2a9d5aa3cd36840e23843ab85d1794c17041ae37543",
+      "template": "skills/modus-init/references/constraint-profiles/php.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/constraint-profiles/python.md",
+      "sha256": "eee78a2bfe6136421e4c87e740e5d643cb63ca396d7efa05d843fd19b9f684a3",
+      "template": "skills/modus-init/references/constraint-profiles/python.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/constraint-profiles/rust.md",
+      "sha256": "9ad0ea2a72019315ab8bc993d4ba17a36c0dab0e9db09aedee95eea5e6b332b4",
+      "template": "skills/modus-init/references/constraint-profiles/rust.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/constraint-profiles/typescript.md",
+      "sha256": "2421c5799b32a44714e5ad9750e2e4aa9aaeaa2301aeba30434892653ccd863e",
+      "template": "skills/modus-init/references/constraint-profiles/typescript.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/constraint-profiles/web.md",
+      "sha256": "297711e80f4bd748856a98f32d85a87fb00cd072619626e3f9560788c3280bc4",
+      "template": "skills/modus-init/references/constraint-profiles/web.md"
+    },
+    {
+      "path": ".agents/skills/modus-init/references/workspace-init.md",
+      "sha256": "3490a4c299a57a51e5d8a17edf80eaf8b84975c95b0ff0717cf6669d83d0df1d",
+      "template": "skills/modus-init/references/workspace-init.md"
+    },
+    {
+      "path": ".agents/skills/modus-reinit/SKILL.md",
+      "sha256": "be6d4f77bed717993ee7d397fc6b8206f24d6b1d37604a593cfb50753c6e6020",
+      "template": "skills/modus-reinit/SKILL.md"
+    },
+    {
+      "path": ".agents/skills/modus-reinit/agents/openai.yaml",
+      "sha256": "36124ce20e0064e3b4e890aaa0eb30f2cb0c157b807331e3c5417850934768c7",
+      "template": "skills/modus-reinit/agents/openai.yaml"
+    },
+    {
+      "path": ".agents/skills/modus-skill-settings/SKILL.md",
+      "sha256": "344130aff9cde3db9dbc9f763e926f4e9022bd65d1a8d0bcd65e9e57144caf65",
+      "template": "skills/modus-skill-settings/SKILL.md"
+    },
+    {
+      "path": ".agents/skills/modus-skill-settings/agents/openai.yaml",
+      "sha256": "f72058f16a7db71d79277b285ea9dc842ab160054c2a30df327192cb6ecd1c23",
+      "template": "skills/modus-skill-settings/agents/openai.yaml"
+    },
+    {
+      "path": ".agents/skills/modus-sync-knowledge/SKILL.md",
+      "sha256": "7733081d514ea1e4a752832e31edf54f7551c6dcb7d9b365d3405047cc4472c0",
+      "template": "skills/modus-sync-knowledge/SKILL.md"
+    },
+    {
+      "path": ".agents/skills/modus-sync-knowledge/agents/openai.yaml",
+      "sha256": "2b8844b262e1a807502be245248203dbc3b73496332c8d172c9c41c249fe6eb1",
+      "template": "skills/modus-sync-knowledge/agents/openai.yaml"
+    },
+    {
+      "path": ".agents/skills/modus-update-knowledge/SKILL.md",
+      "sha256": "2b056c6b2c948558c6593119591f4ef5a74493647a14cf1081b2b4f2ed559ad8",
+      "template": "skills/modus-update-knowledge/SKILL.md"
+    },
+    {
+      "path": ".agents/skills/modus-update-knowledge/agents/openai.yaml",
+      "sha256": "56512a3bacd7a3cb71f58fc03b02219d5469d0216c5bf64f680693823b4762f8",
+      "template": "skills/modus-update-knowledge/agents/openai.yaml"
+    },
+    {
+      "path": ".agents/skills/modus-update-knowledge/references/incremental.md",
+      "sha256": "b67436f34a762a38e79597262b4d40b3e08290f609de24d08f1ae4b595607d54",
+      "template": "skills/modus-update-knowledge/references/incremental.md"
+    },
+    {
+      "path": ".agents/skills/using-modus/KNOWLEDGE-MAP.md",
+      "sha256": "05cc3bad06177a62196b4c8ecb3ae3296d841ee5adf288f8c2133ce31377ab4d",
+      "template": "skills/using-modus/KNOWLEDGE-MAP.md"
+    },
+    {
+      "path": ".agents/skills/using-modus/SKILL.md",
+      "sha256": "aa718bd0a350014b8f49d3f25c3afb531efc875292d34230e1bef02b26f3c384",
+      "template": "skills/using-modus/SKILL.md"
+    },
+    {
+      "path": ".agents/skills/using-modus/agents/openai.yaml",
+      "sha256": "f10df29a4fdf37d649829d050b150e35e030f048c7a024d10c07c3647493b3fd",
+      "template": "skills/using-modus/agents/openai.yaml"
+    },
+    {
+      "path": ".modus/commands/init.md",
+      "sha256": "1f3dfcc9814fb4d32602aa324c0a392416aafd7d5d44974b850e0e6c4d75a0b2",
+      "template": "commands/init.md"
+    },
+    {
+      "path": ".modus/commands/reinit.md",
+      "sha256": "4b43fb3df1feb4fd798c1bdfc0b2f988a82e2c24b450fbd02d899651b375a3a0",
+      "template": "commands/reinit.md"
+    },
+    {
+      "path": ".modus/commands/skill-settings.md",
+      "sha256": "868c56ad1b5a2e141efe09e53edd205b476b62d09bf0e52dfdcceb81f705cdac",
+      "template": "commands/skill-settings.md"
+    },
+    {
+      "path": ".modus/commands/update-knowledge.md",
+      "sha256": "5de1aae1844a00fd020447598719f931579206733b431562c78f28713e746854",
+      "template": "commands/update-knowledge.md"
+    },
+    {
+      "path": ".modus/references/engineering-workflow.md",
+      "sha256": "a8bedf14f1af9f4e384d7c24d0193ee6f0bf7fdf9748bf139024f96af5dfdfba",
+      "template": "references/engineering-workflow.md"
+    },
+    {
+      "path": ".modus/references/framework-update.md",
+      "sha256": "2cd70e5caca6fcaa12dd1c6ca8c54ef66a62f770b1a7bba3511f030596f06845",
+      "template": "references/framework-update.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/SKILL.md",
+      "sha256": "878d7923a04799e014f72f1b987422a5e0fc8f6da1b6076e84e20b9ae4a3b021",
+      "template": "skills/modus-init/SKILL.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/agents/openai.yaml",
+      "sha256": "1dfe8133808cd2d7dde881346a6c0f22d728b1566c8d6c260779bbecf91470bb",
+      "template": "skills/modus-init/agents/openai.yaml"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/context-continuity.md",
+      "sha256": "a0257f5adc8243582f3c58522312dd1e0b913450ad7183d96397822eea3012f5",
+      "template": "skills/modus-init/references/authoring/context-continuity.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/cross-domain.md",
+      "sha256": "0c47c0752b2ff3d45d2e153385597c6a065f587e08caa37c40cf1636b2c774ca",
+      "template": "skills/modus-init/references/authoring/cross-domain.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/domain-worker-prompt.md",
+      "sha256": "d510d0c80154bdab7289831d84f810388755283f7dd833546fd0e6d82fb31267",
+      "template": "skills/modus-init/references/authoring/domain-worker-prompt.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/evidence/index.md",
+      "sha256": "1e0d3373f1f2f5cda1571cae21439230355c98eeffff4053aaff42190a2a527d",
+      "template": "skills/modus-init/references/authoring/evidence/index.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/evidence/language-adapters/dotnet.md",
+      "sha256": "8c4fffb60c6aa6f2ca2d72f02bc39cd6b3c6ea3b6cdaffc88462f0d65c8a97b2",
+      "template": "skills/modus-init/references/authoring/evidence/language-adapters/dotnet.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/evidence/language-adapters/generic.md",
+      "sha256": "c851800fdac32c0c07be92d6b8ea3684ea9eb44627734652ce8483a6a53e36e8",
+      "template": "skills/modus-init/references/authoring/evidence/language-adapters/generic.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/evidence/language-adapters/go.md",
+      "sha256": "64124a7ae194dccb7addbe41496c725ea69c7f2d9abed2c52a86dd43270975fd",
+      "template": "skills/modus-init/references/authoring/evidence/language-adapters/go.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/evidence/language-adapters/iac.md",
+      "sha256": "220aaa4ba1a8313e79c537af5f811e9221ab3c57076f197360c1144bb75d1ae8",
+      "template": "skills/modus-init/references/authoring/evidence/language-adapters/iac.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/evidence/language-adapters/index.md",
+      "sha256": "dfbc66d8c5814b3f42f5bdac9f280e102fb91eff8d3c0876acfb56f2ced02936",
+      "template": "skills/modus-init/references/authoring/evidence/language-adapters/index.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/evidence/language-adapters/java.md",
+      "sha256": "2f0314510827743bacf91843d48fd14ab0927baa47e6fdf8b38685b96e301b32",
+      "template": "skills/modus-init/references/authoring/evidence/language-adapters/java.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/evidence/language-adapters/kotlin.md",
+      "sha256": "82d5c6fb73c3c0734c918ace0bfa6342e6c5109e0b1db00dfdd4b34b9fafcfba",
+      "template": "skills/modus-init/references/authoring/evidence/language-adapters/kotlin.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/evidence/language-adapters/native.md",
+      "sha256": "675694dd42023d3b9f2ed1d0487a048d29414f6567b03d4209d9c89559d2b733",
+      "template": "skills/modus-init/references/authoring/evidence/language-adapters/native.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/evidence/language-adapters/php.md",
+      "sha256": "7dfa191e53d47e2bb17c6c828d975f98e1e68bc7cd11ab3989ec96b1389f5225",
+      "template": "skills/modus-init/references/authoring/evidence/language-adapters/php.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/evidence/language-adapters/python.md",
+      "sha256": "5ece08cc790de36a244605e9e131cf7b469b5ef142bb5467b3c8375447b6eb58",
+      "template": "skills/modus-init/references/authoring/evidence/language-adapters/python.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/evidence/language-adapters/rust.md",
+      "sha256": "196807a964be695886a84675b4146d900fd158fc8ec02a83845029d090748b4d",
+      "template": "skills/modus-init/references/authoring/evidence/language-adapters/rust.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/evidence/language-adapters/typescript.md",
+      "sha256": "cf8f79876f541776d4a26d0abb64ac1512defbc4cd3f3ea8e1270ba06a7245dc",
+      "template": "skills/modus-init/references/authoring/evidence/language-adapters/typescript.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/evidence/machine-packet.md",
+      "sha256": "1fa6759e59ed93a1d34d74db609f92a9e911243ab7eddcef4c2105592147a494",
+      "template": "skills/modus-init/references/authoring/evidence/machine-packet.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/evidence/scenario-closure.md",
+      "sha256": "abd40b5a73fd43055b576e42071084ea577aeb58886a14463829eb91d9c35884",
+      "template": "skills/modus-init/references/authoring/evidence/scenario-closure.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/evidence/scope-modeling.md",
+      "sha256": "35f88842bf8d199cc379a8dc2085870b35a661ee747bc66b02c425f1140fb543",
+      "template": "skills/modus-init/references/authoring/evidence/scope-modeling.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/execution-strategy.md",
+      "sha256": "74ae8e9a53cfa4c8ab681f444bc2425174a8a26ced074dbd50d17a5acdbf5ca8",
+      "template": "skills/modus-init/references/authoring/execution-strategy.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/framework/deliverables/api.md",
+      "sha256": "9845df6dda9b3b24fb8300ac3104725430633a543e7c4ca7b5fc8bbb96c4be01",
+      "template": "skills/modus-init/references/authoring/framework/deliverables/api.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/framework/deliverables/business.md",
+      "sha256": "3ab8973d362ac53c3d805a0e38e330bf582998b48e088bfe588eb3086b386f79",
+      "template": "skills/modus-init/references/authoring/framework/deliverables/business.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/framework/deliverables/collaboration.md",
+      "sha256": "713fa1ecb6d189a4dfccd4af8808e2401c11e534ef9f0b0b550fe76f8d31f998",
+      "template": "skills/modus-init/references/authoring/framework/deliverables/collaboration.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/framework/deliverables/domain.md",
+      "sha256": "859c1cb8352a1b8f702e3e980c6a2792433631441dd3b6b1ce2c4799abbb43ad",
+      "template": "skills/modus-init/references/authoring/framework/deliverables/domain.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/framework/deliverables/infrastructure.md",
+      "sha256": "ac66178bcfc236e467bf59c3601153026fbe8cf079330dc629bcd92524d2f5b1",
+      "template": "skills/modus-init/references/authoring/framework/deliverables/infrastructure.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/framework/deliverables/module.md",
+      "sha256": "e134255437e550a8cc366eaff4d56150cf042cb5f3aa75b80959d81b19a59b90",
+      "template": "skills/modus-init/references/authoring/framework/deliverables/module.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/framework/deliverables/object.md",
+      "sha256": "5074d0a82ee0abcb6c51af3fdc97da060a85ddbe02b8f34825357b33fb434fb5",
+      "template": "skills/modus-init/references/authoring/framework/deliverables/object.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/framework/deliverables/root.md",
+      "sha256": "2e84f25a387206ed4562021a2ca6fc027bec5db1fc90ae594358157523ee3608",
+      "template": "skills/modus-init/references/authoring/framework/deliverables/root.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/framework/deliverables/rule.md",
+      "sha256": "92bd3c5d5db8afbc515cd4166f8633807675870a49f6a62eb4cdc5f093d34d30",
+      "template": "skills/modus-init/references/authoring/framework/deliverables/rule.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/framework/deliverables/state-machine.md",
+      "sha256": "b536cf412aee7a00109740e1ca5cf4101ca8de0ce1c75fa9c7f36b800c37fffa",
+      "template": "skills/modus-init/references/authoring/framework/deliverables/state-machine.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/framework/deliverables/team-standard.md",
+      "sha256": "3702bfeaeedbd7b7038004b8435966968394da5bc15dc8a12db9781d4838658d",
+      "template": "skills/modus-init/references/authoring/framework/deliverables/team-standard.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/framework/deliverables/topics.md",
+      "sha256": "70fb0f1ff53965219c054d25b71d3c6f6f0fa540da91ec303a8d1aa4fe972751",
+      "template": "skills/modus-init/references/authoring/framework/deliverables/topics.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/framework/editorial.md",
+      "sha256": "8402324341be2cf3f4ee5386fa30daf8a6084d9045338f54c621a6ad797f66e6",
+      "template": "skills/modus-init/references/authoring/framework/editorial.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/framework/examples.md",
+      "sha256": "4350ad95cfcba257696688611815e1d3317efd29ddb0f8f8934886dc41ba73ea",
+      "template": "skills/modus-init/references/authoring/framework/examples.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/framework/index.md",
+      "sha256": "db44993ffd45ce6e50a9eb8495673ec02838802e37f9f3986f0bb0a2d9e73544",
+      "template": "skills/modus-init/references/authoring/framework/index.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/framework/layout.md",
+      "sha256": "eaa3c10a562d340f5802486e7fec2194e269a81c89ed296022a544e27240d3d4",
+      "template": "skills/modus-init/references/authoring/framework/layout.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/framework/localization.md",
+      "sha256": "11f6c3fadffb195a31c3d6f11e0e3a185ef8f5c1e3b99f67ab96e2ba6e4e4bd1",
+      "template": "skills/modus-init/references/authoring/framework/localization.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/framework/surface-profiles.md",
+      "sha256": "e7f25611dcdda93169b7f0122e9287887eead1dede23ea91932583393b65ab9a",
+      "template": "skills/modus-init/references/authoring/framework/surface-profiles.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/framework/visual-expression.md",
+      "sha256": "65ee8d342caf1c700fb0ec81fc277ce9063a9655827de9234b1d74f7f734bce1",
+      "template": "skills/modus-init/references/authoring/framework/visual-expression.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/index.md",
+      "sha256": "772032a35880d8032c3b085887d5f9033c43827f7d9fc20015c9b97e3a58f4a2",
+      "template": "skills/modus-init/references/authoring/index.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/parallel-domain-authoring.md",
+      "sha256": "1be13821617700f777bfd615db8572af4b4fa538011c7f05e107285e5d35a746",
+      "template": "skills/modus-init/references/authoring/parallel-domain-authoring.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/publication.md",
+      "sha256": "bcb359c0add8aad1e9718053416ee7d5a426972957684623e13d76e696479c54",
+      "template": "skills/modus-init/references/authoring/publication.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/stages/k1-scope.md",
+      "sha256": "90a08ff6273facd6085d3ad82b9775428555804346cfb286f9463b327e6d9d7c",
+      "template": "skills/modus-init/references/authoring/stages/k1-scope.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/stages/k2-plan.md",
+      "sha256": "8ed80345412b28956fef2434818e1d33af6c3f955672a11e8df976234c1e28d9",
+      "template": "skills/modus-init/references/authoring/stages/k2-plan.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/stages/k3-evidence.md",
+      "sha256": "a03245d5ffa970002624146239f93b0484fe11cbf72068653570013db37aafbc",
+      "template": "skills/modus-init/references/authoring/stages/k3-evidence.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/stages/k4-domain.md",
+      "sha256": "69dd554dd2d727dffac0160ba6b8a431a41d36103e5f6b081cf664718ce39fa6",
+      "template": "skills/modus-init/references/authoring/stages/k4-domain.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/stages/k5-constraints.md",
+      "sha256": "c0f026ff8fa99020be992d9dcc836bb46f93c6089a76766fa3e6b81ea3d09c95",
+      "template": "skills/modus-init/references/authoring/stages/k5-constraints.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/authoring/stages/k6-publish.md",
+      "sha256": "3b13dcf5a8836bc035b6c470608cb766ff2e973e8bb051c1e397207c09e0264f",
+      "template": "skills/modus-init/references/authoring/stages/k6-publish.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/constraint-extraction.md",
+      "sha256": "19e75b9e3b1fe2b8fe6c66fe13ec6924d1f6c8cf616ec68cd052dd8cf9d83cdb",
+      "template": "skills/modus-init/references/constraint-extraction.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/constraint-profiles/adapters/apollo.md",
+      "sha256": "355d1a6499173bc2d8bd5acc4cb6e18ddb6d49cd3c8f5d59488a85a72e69cb94",
+      "template": "skills/modus-init/references/constraint-profiles/adapters/apollo.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/constraint-profiles/adapters/mybatis.md",
+      "sha256": "92c3f007a245870fa97fc0dd5fc9ff13f9bde9e47dba69d42d9a4fbdcffd9adb",
+      "template": "skills/modus-init/references/constraint-profiles/adapters/mybatis.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/constraint-profiles/adapters/mysql.md",
+      "sha256": "925c410ab01bf85e9d0fb79e47dcf95cdfb2ae18aeb30b7e7edf18eb4512510c",
+      "template": "skills/modus-init/references/constraint-profiles/adapters/mysql.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/constraint-profiles/adapters/postgresql.md",
+      "sha256": "7316064b6fdfc91b7826613b731eb528a019dea2fa40ed1cb4fdc3ea17a0a4cf",
+      "template": "skills/modus-init/references/constraint-profiles/adapters/postgresql.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/constraint-profiles/adapters/react.md",
+      "sha256": "d6e7026066d3b9d957e89ed8e66f70d8b11b95c46884d106c1dd7505be1d58e5",
+      "template": "skills/modus-init/references/constraint-profiles/adapters/react.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/constraint-profiles/adapters/spring.md",
+      "sha256": "484ace2d01bc4c734f5acdab595fa3c13b17c1a9032bc519e2338e9e69abe4e2",
+      "template": "skills/modus-init/references/constraint-profiles/adapters/spring.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/constraint-profiles/c.md",
+      "sha256": "c69e580f8b4e8f805c4aff9878cbf451896457c72ebd2175858abb513dd225c9",
+      "template": "skills/modus-init/references/constraint-profiles/c.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/constraint-profiles/capabilities/cache-messaging.md",
+      "sha256": "3c9ad3fa7345a2b0fa387f94604503cc15d1a441581b09103bb88b2153255401",
+      "template": "skills/modus-init/references/constraint-profiles/capabilities/cache-messaging.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/constraint-profiles/capabilities/concurrency.md",
+      "sha256": "fe9ae6f9912698e194b67050ca7e22d5747f74d01b3b81e361e8704e140a6e7a",
+      "template": "skills/modus-init/references/constraint-profiles/capabilities/concurrency.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/constraint-profiles/capabilities/configuration.md",
+      "sha256": "71ee7733844731d36fd43c3ac8531b49524a825640680f689d7b61ce3f24abf9",
+      "template": "skills/modus-init/references/constraint-profiles/capabilities/configuration.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/constraint-profiles/capabilities/database.md",
+      "sha256": "d8d63e31be910e8bedb02768c8af0c7a9a80fe7e50a714f3cd42a5039041e5b3",
+      "template": "skills/modus-init/references/constraint-profiles/capabilities/database.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/constraint-profiles/capabilities/io.md",
+      "sha256": "db853ae2ef5c04532dbb4afc54109fa375f3e28a20611f1cd70b95c64b211b03",
+      "template": "skills/modus-init/references/constraint-profiles/capabilities/io.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/constraint-profiles/composition.md",
+      "sha256": "4a6728c06588f3c2ae67acc6607d55aabff9373eb6cd978f7767e58440b1abcf",
+      "template": "skills/modus-init/references/constraint-profiles/composition.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/constraint-profiles/cpp.md",
+      "sha256": "2e9461e71cc475e05a4f62bc26054c1921bc38fc436d4e12109907f79a957ebe",
+      "template": "skills/modus-init/references/constraint-profiles/cpp.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/constraint-profiles/csharp.md",
+      "sha256": "4faa3c376a79535a3cd46540558f408857c0570d02229e487a29ad324e2dcdb7",
+      "template": "skills/modus-init/references/constraint-profiles/csharp.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/constraint-profiles/dotnet.md",
+      "sha256": "4fa16d959ef014734c8f97ec685ffb91e8a649a9e68eba33b5fa5a0257af09bd",
+      "template": "skills/modus-init/references/constraint-profiles/dotnet.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/constraint-profiles/engineering-types.md",
+      "sha256": "5afd2a88a6de2586dd6ba4c83af817e437fdc15391a4f5ad389aa71e9a94fc6b",
+      "template": "skills/modus-init/references/constraint-profiles/engineering-types.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/constraint-profiles/foundation.md",
+      "sha256": "3e78a97d954a0e45c1b75d21d17b3f8cf840b3b3378b1d877f8f8e93578fb7cf",
+      "template": "skills/modus-init/references/constraint-profiles/foundation.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/constraint-profiles/go.md",
+      "sha256": "42c51bf76f1a2f2059ca7b16c83b04d8d46dbc115b735247daf9dc00f38e53f5",
+      "template": "skills/modus-init/references/constraint-profiles/go.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/constraint-profiles/index.md",
+      "sha256": "cc8ead2bdd160b381ca0f108e8b8b5bdec39c29c18a685f74495fb3a3947bf43",
+      "template": "skills/modus-init/references/constraint-profiles/index.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/constraint-profiles/java.md",
+      "sha256": "19ec2f614c0f704abf523c7857669369ea9e922bd07043b0355ae7a3d9e7d220",
+      "template": "skills/modus-init/references/constraint-profiles/java.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/constraint-profiles/javascript.md",
+      "sha256": "a62044bf380034f179e9a85c3e0e3b368b2c855d868843e04fe72e12532e4139",
+      "template": "skills/modus-init/references/constraint-profiles/javascript.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/constraint-profiles/kotlin.md",
+      "sha256": "6eacde4794d9f3e56201001694cc1d9add00cdc298a10142f86d862b5c6d01a0",
+      "template": "skills/modus-init/references/constraint-profiles/kotlin.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/constraint-profiles/php.md",
+      "sha256": "480ea0541b26cfe5e1b3d2a9d5aa3cd36840e23843ab85d1794c17041ae37543",
+      "template": "skills/modus-init/references/constraint-profiles/php.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/constraint-profiles/python.md",
+      "sha256": "eee78a2bfe6136421e4c87e740e5d643cb63ca396d7efa05d843fd19b9f684a3",
+      "template": "skills/modus-init/references/constraint-profiles/python.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/constraint-profiles/rust.md",
+      "sha256": "9ad0ea2a72019315ab8bc993d4ba17a36c0dab0e9db09aedee95eea5e6b332b4",
+      "template": "skills/modus-init/references/constraint-profiles/rust.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/constraint-profiles/typescript.md",
+      "sha256": "2421c5799b32a44714e5ad9750e2e4aa9aaeaa2301aeba30434892653ccd863e",
+      "template": "skills/modus-init/references/constraint-profiles/typescript.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/constraint-profiles/web.md",
+      "sha256": "297711e80f4bd748856a98f32d85a87fb00cd072619626e3f9560788c3280bc4",
+      "template": "skills/modus-init/references/constraint-profiles/web.md"
+    },
+    {
+      "path": ".modus/skills/modus-init/references/workspace-init.md",
+      "sha256": "3490a4c299a57a51e5d8a17edf80eaf8b84975c95b0ff0717cf6669d83d0df1d",
+      "template": "skills/modus-init/references/workspace-init.md"
+    },
+    {
+      "path": ".modus/skills/modus-reinit/SKILL.md",
+      "sha256": "be6d4f77bed717993ee7d397fc6b8206f24d6b1d37604a593cfb50753c6e6020",
+      "template": "skills/modus-reinit/SKILL.md"
+    },
+    {
+      "path": ".modus/skills/modus-reinit/agents/openai.yaml",
+      "sha256": "36124ce20e0064e3b4e890aaa0eb30f2cb0c157b807331e3c5417850934768c7",
+      "template": "skills/modus-reinit/agents/openai.yaml"
+    },
+    {
+      "path": ".modus/skills/modus-skill-settings/SKILL.md",
+      "sha256": "344130aff9cde3db9dbc9f763e926f4e9022bd65d1a8d0bcd65e9e57144caf65",
+      "template": "skills/modus-skill-settings/SKILL.md"
+    },
+    {
+      "path": ".modus/skills/modus-skill-settings/agents/openai.yaml",
+      "sha256": "f72058f16a7db71d79277b285ea9dc842ab160054c2a30df327192cb6ecd1c23",
+      "template": "skills/modus-skill-settings/agents/openai.yaml"
+    },
+    {
+      "path": ".modus/skills/modus-sync-knowledge/SKILL.md",
+      "sha256": "7733081d514ea1e4a752832e31edf54f7551c6dcb7d9b365d3405047cc4472c0",
+      "template": "skills/modus-sync-knowledge/SKILL.md"
+    },
+    {
+      "path": ".modus/skills/modus-sync-knowledge/agents/openai.yaml",
+      "sha256": "2b8844b262e1a807502be245248203dbc3b73496332c8d172c9c41c249fe6eb1",
+      "template": "skills/modus-sync-knowledge/agents/openai.yaml"
+    },
+    {
+      "path": ".modus/skills/modus-update-knowledge/SKILL.md",
+      "sha256": "2b056c6b2c948558c6593119591f4ef5a74493647a14cf1081b2b4f2ed559ad8",
+      "template": "skills/modus-update-knowledge/SKILL.md"
+    },
+    {
+      "path": ".modus/skills/modus-update-knowledge/agents/openai.yaml",
+      "sha256": "56512a3bacd7a3cb71f58fc03b02219d5469d0216c5bf64f680693823b4762f8",
+      "template": "skills/modus-update-knowledge/agents/openai.yaml"
+    },
+    {
+      "path": ".modus/skills/modus-update-knowledge/references/incremental.md",
+      "sha256": "b67436f34a762a38e79597262b4d40b3e08290f609de24d08f1ae4b595607d54",
+      "template": "skills/modus-update-knowledge/references/incremental.md"
+    },
+    {
+      "path": ".modus/skills/using-modus/KNOWLEDGE-MAP.md",
+      "sha256": "05cc3bad06177a62196b4c8ecb3ae3296d841ee5adf288f8c2133ce31377ab4d",
+      "template": "skills/using-modus/KNOWLEDGE-MAP.md"
+    },
+    {
+      "path": ".modus/skills/using-modus/SKILL.md",
+      "sha256": "aa718bd0a350014b8f49d3f25c3afb531efc875292d34230e1bef02b26f3c384",
+      "template": "skills/using-modus/SKILL.md"
+    },
+    {
+      "path": ".modus/skills/using-modus/agents/openai.yaml",
+      "sha256": "f10df29a4fdf37d649829d050b150e35e030f048c7a024d10c07c3647493b3fd",
+      "template": "skills/using-modus/agents/openai.yaml"
+    },
+    {
+      "path": "modus/knowledge/constraint/global-standard.md",
+      "sha256": "1f205d085a2f25632219652e2c7d5c2aa149e9b06997b74eaf9a929454285b53",
+      "template": "knowledge/constraint/global-standard.md"
+    },
+    {
+      "path": "modus/knowledge/constraint/team-standard.md",
+      "sha256": "3d37d0194baeb6f8f227c0f1b08f15e4e884d340229300517e0ecbc37fed28ad",
+      "template": "knowledge/constraint/team-standard.md"
+    }
+  ],
+  "sections": [
+    {
+      "path": "AGENTS.md",
+      "marker": "modus",
+      "sha256": "56e5c82072cadced541d9a02371be0eb44d9fae5f953f69e921d75e095179dfe"
+    }
+  ]
+}

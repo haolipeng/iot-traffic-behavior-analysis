@@ -1,0 +1,12 @@
+# Zeek is vendored. Keep the site policy that the image copies and enables.
+/zeek/*
+!/zeek/scripts/
+/zeek/scripts/*
+!/zeek/scripts/site/
+
+# Local editor state and review indexes are outside the project evidence.
+/.cursor/
+/.code-review-graph/
+
+# Retain test definitions and checked-in fixtures, skip local btest output.
+/plugins/*/testing/.tmp/

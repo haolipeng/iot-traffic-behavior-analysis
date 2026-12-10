@@ -1,0 +1,3 @@
+# Zeek's own .gitignore re-includes doc/** after the root scan rules.
+/doc/
+/.modusignore

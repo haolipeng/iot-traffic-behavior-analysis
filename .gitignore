@@ -1,3 +1,7 @@
 zeek/build/
 plugins/*/build/
 *.log
+
+# >>> Modus generated local state >>>
+/modus/.cache/
+# <<< Modus generated local state <<<
