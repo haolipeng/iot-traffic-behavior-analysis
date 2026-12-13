@@ -9,6 +9,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 #include <zeek/ID.h>
 #include <zeek/analyzer/Manager.h>
 
@@ -39,6 +40,24 @@ std::string_view read_initiate_services(std::string_view bytes) {
         }
     }
     return {};
+}
+
+// BER permits a leading zero only to prevent a negative INTEGER.
+bool has_redundant_sign_byte(std::string_view value) {
+    return value.size() > 1 && value.front() == 0 && static_cast<unsigned char>(value[1]) < 0x80;
+}
+
+// An invoke ID alone identifies an envelope, never the missing service.
+// Accept exactly one bounded response with a single non-negative Unsigned32.
+std::optional<uint32_t> read_invoke_only_response(std::string_view bytes) {
+    BerField outer;
+    BerField invoke;
+    if (!next_field(bytes, outer) || outer.tag != 0xa1 || !bytes.empty() ||
+        !next_field(outer.value, invoke) || invoke.tag != 0x02 || !outer.value.empty())
+        return std::nullopt;
+    if (has_redundant_sign_byte(invoke.value))
+        return std::nullopt;
+    return detail::read_unsigned32(invoke.value);
 }
 
 struct ConfirmedFields {
@@ -114,10 +133,21 @@ std::string normalize_constructed_service(std::string_view bytes) {
     return normalized;
 }
 
+// Mirror the per-value limits used by scripts/data_tree.zeek.
+constexpr size_t data_node_limit = 4096;
+constexpr size_t data_depth_limit = 12;
+
+// The first index selects a Write value or a Read result. Remaining indices
+// identify the container whose child list was incomplete.
+using DataPath = std::vector<unsigned int>;
+
 struct JsonRepair {
     std::string payload;
     std::optional<std::string_view> source_server;
     std::optional<unsigned int> unsupported_access;
+    std::vector<DataPath> incomplete_children{};
+    // Without destinationFile there is no complete ASN.1 request to re-encode.
+    std::optional<uint32_t> obtain_without_destination{};
 };
 
 std::string wrap_field(std::string_view tag, std::string_view body) {
@@ -129,32 +159,169 @@ std::string wrap_field(std::string_view tag, std::string_view body) {
     return encoded;
 }
 
+// Keep the prefix of each damaged array/structure. Its enclosing TLV gives us
+// the next sibling's exact position. Never scan ahead for a plausible tag.
+bool recover_children(std::string_view fields, std::string& output, DataPath& path,
+                      std::vector<DataPath>& incomplete, size_t& remaining) {
+    if (path.size() > data_depth_limit + 1) // Include the top-level index.
+        return false;
+    unsigned int index = 0;
+    while (!fields.empty()) {
+        const auto encoded = fields;
+        BerField child;
+        if (!next_field(fields, child)) {
+            if (path.empty()) // A missing top-level value would change item alignment.
+                return false;
+            incomplete.push_back(path);
+            break;
+        }
+        if (path.empty())
+            remaining = data_node_limit;
+        if (!remaining)
+            return false;
+        --remaining;
+        if (child.tag == 0xa1 || child.tag == 0xa2) {
+            path.push_back(index);
+            std::string children;
+            if (!recover_children(child.value, children, path, incomplete, remaining))
+                return false;
+            path.pop_back();
+            output += wrap_field(encoded.substr(0, 1), children);
+        }
+        else
+            output.append(encoded.substr(0, encoded.size() - fields.size()));
+        ++index;
+    }
+    return true;
+}
+
+std::optional<JsonRepair> repair_data_service(bool write, std::string_view invoke, const BerField& service) {
+    // Leave the variable specification intact for normal ASN.1 decoding.
+    auto fields = service.value;
+    BerField list;
+    if (!next_field(fields, list))
+        return std::nullopt;
+    std::string_view specification;
+    if (write || list.tag == 0xa0) {
+        if (list.tag != 0xa0 && list.tag != 0xa1)
+            return std::nullopt;
+        specification = service.value.substr(0, service.value.size() - fields.size());
+        if (!next_field(fields, list))
+            return std::nullopt;
+    }
+    if (list.tag != (write ? 0xa0 : 0xa1) || !fields.empty())
+        return std::nullopt;
+
+    JsonRepair repair;
+    DataPath path;
+    size_t remaining = 0;
+    std::string values;
+    if (!recover_children(list.value, values, path, repair.incomplete_children, remaining) ||
+        repair.incomplete_children.empty())
+        return std::nullopt;
+
+    std::string body(specification);
+    body += wrap_field(write ? "\xa0" : "\xa1", values);
+    repair.payload = wrap_field(write ? "\xa0" : "\xa1",
+        std::string(invoke) + wrap_field(write ? "\xa5" : "\xa4", body));
+    return repair;
+}
+
+// Apply the markers only after the standard decoder has checked the complete
+// repaired message. The shared Data visitor propagates them to ancestors.
+bool mark_incomplete_children(RecordVal* pdu, const std::vector<DataPath>& paths) {
+    auto message = pdu->GetField("confirmed_RequestPDU");
+    const bool write = message != nullptr;
+    if (!write)
+        message = pdu->GetField("confirmed_ResponsePDU");
+    if (!message)
+        return false;
+    const auto service = message->AsRecordVal()->GetField(
+        write ? "confirmedServiceRequest" : "confirmedServiceResponse");
+    if (!service)
+        return false;
+    const auto operation = service->AsRecordVal()->GetField(write ? "write" : "read");
+    if (!operation)
+        return false;
+    const auto list = operation->AsRecordVal()->GetField(write ? "listOfData" : "listOfAccessResult");
+    if (!list)
+        return false;
+    for (const auto& path : paths) {
+        auto node = list->AsVectorVal()->ValAt(path.front());
+        if (!write && node)
+            node = node->AsRecordVal()->GetField("success");
+        for (size_t i = 1; node && i < path.size(); ++i) {
+            auto children = node->AsRecordVal()->GetField("array");
+            if (!children)
+                children = node->AsRecordVal()->GetField("structure");
+            if (!children)
+                return false;
+            node = children->AsVectorVal()->ValAt(path[i]);
+        }
+        if (!node)
+            return false;
+        node->AsRecordVal()->AssignField("incomplete_children", true);
+    }
+    return true;
+}
+
+// FileName is a sequence of GraphicString segments. Only accept a complete
+// source path here; a broken field or a trailing fragment is a different error.
+bool complete_source_path(std::string_view segments) {
+    if (segments.empty())
+        return false;
+    while (!segments.empty()) {
+        BerField segment;
+        if (!next_field(segments, segment) || segment.tag != 0x19 || segment.value.empty())
+            return false;
+    }
+    return true;
+}
+
 std::optional<JsonRepair> repair_json_projection(std::string_view bytes) {
     BerField pdu;
     if (!next_field(bytes, pdu) || !bytes.empty())
         return std::nullopt;
 
     auto inner = pdu.value;
-    if (pdu.tag == 0xa0) {
-        BerField invoke, service, server, source, destination;
-        const auto invoke_begin = inner;
-        if (!next_field(inner, invoke) || invoke.tag != 0x02 || !detail::read_unsigned32(invoke.value))
+    if (pdu.tag == 0xa0 || pdu.tag == 0xa1) {
+        BerField invoke, service;
+        if (!next_field(inner, invoke) || invoke.tag != 0x02)
             return std::nullopt;
-        std::string invoke_field(invoke_begin.substr(0, invoke_begin.size() - inner.size()));
-        if (!next_field(inner, service) || service.tag != 0xbf || service.number != 46 || !inner.empty())
+        const auto invoke_id = detail::read_unsigned32(invoke.value);
+        if (!invoke_id)
             return std::nullopt;
+        const auto invoke_field = pdu.value.substr(0, pdu.value.size() - inner.size());
+        if (!next_field(inner, service) || !inner.empty())
+            return std::nullopt;
+        const bool request = pdu.tag == 0xa0;
+        if (service.tag == (request ? 0xa5 : 0xa4))
+            return repair_data_service(request, invoke_field, service);
+        if (!request || service.tag != 0xbf || service.number != 46)
+            return std::nullopt;
+
+        BerField server, source, destination;
         auto file = service.value;
-        if (!next_field(file, server) || server.tag != 0xa0)
+        const bool has_server = !file.empty() && static_cast<unsigned char>(file.front()) == 0xa0;
+        if (has_server && !next_field(file, server))
             return std::nullopt;
         const auto file_names = file;
-        if (!next_field(file, source) || source.tag != 0xa1 ||
-            !next_field(file, destination) || destination.tag != 0xa2 || !file.empty())
+        if (!next_field(file, source) || source.tag != 0xa1)
+            return std::nullopt;
+        if (file.empty()) {
+            if (has_redundant_sign_byte(invoke.value) || !complete_source_path(source.value))
+                return std::nullopt;
+            JsonRepair partial;
+            partial.obtain_without_destination = invoke_id;
+            return partial;
+        }
+        if (!has_server || !next_field(file, destination) || destination.tag != 0xa2 || !file.empty())
             return std::nullopt;
 
         // The generated ASN.1 type models only the two FileName fields. Keep
         // the opaque optional ApplicationReference while decoding those names.
-        auto request = invoke_field + wrap_field("\xbf\x2e", file_names);
-        return JsonRepair{wrap_field("\xa0", request), server.value, std::nullopt};
+        auto file_request = std::string(invoke_field) + wrap_field("\xbf\x2e", file_names);
+        return JsonRepair{wrap_field("\xa0", file_request), server.value, std::nullopt};
     }
 
     if (pdu.tag == 0xa3) {
@@ -253,6 +420,18 @@ IntrusivePtr<RecordVal> inspect_name_list_response(std::string_view service) {
     return projection;
 }
 
+IntrusivePtr<RecordVal> recover_incomplete_obtain(uint32_t invoke_id) {
+    auto request = make_intrusive<RecordVal>(id::find_type<RecordType>("mms::Confirmed_RequestPDU"));
+    request->AssignField("invokeID", static_cast<int64_t>(invoke_id));
+    // Leave the choice empty so no obtainFileRequest event or path is synthesized.
+    request->AssignField("confirmedServiceRequest",
+                         make_intrusive<RecordVal>(id::find_type<RecordType>("mms::ConfirmedServiceRequest")));
+    auto pdu = make_intrusive<RecordVal>(id::find_type<RecordType>("mms::MMSpdu"));
+    pdu->AssignField("confirmed_RequestPDU", request);
+    pdu->AssignField("obtain_without_destination", true);
+    return pdu;
+}
+
 IntrusivePtr<RecordVal> recover_confirmed_response(uint32_t invoke_id) {
     auto response = make_intrusive<RecordVal>(id::find_type<RecordType>("mms::Confirmed_ResponsePDU"));
     response->AssignField("invokeID", static_cast<int64_t>(invoke_id));
@@ -271,13 +450,13 @@ void Analyzer::DeliverPacket(int len, const u_char* data, bool orig, uint64_t, c
     IntrusivePtr<RecordVal> projection;
     const char* projection_field = nullptr;
     std::optional<bool> varlist_deletable_without_members;
+    std::optional<uint32_t> invoke_only;
     uint32_t invoke_id = 0;
     if (len > 0 && data[0] == 0xa1) {
         const auto& setting = id::find("mms::log_pdu");
         if (setting && setting->GetVal() && setting->GetVal()->AsBool()) {
-            const auto response = read_confirmed_fields(
-                {reinterpret_cast<const char*>(data), static_cast<size_t>(len)}, 0xa1);
-            if (response) {
+            const std::string_view bytes{reinterpret_cast<const char*>(data), static_cast<size_t>(len)};
+            if (const auto response = read_confirmed_fields(bytes, 0xa1)) {
                 invoke_id = response->invoke_id;
                 if (response->service.tag == 0xa1) {
                     projection = inspect_name_list_response(response->service.value);
@@ -290,6 +469,8 @@ void Analyzer::DeliverPacket(int len, const u_char* data, bool orig, uint64_t, c
                 else if (response->service.tag == 0xac)
                     varlist_deletable_without_members = inspect_varlist_without_members(response->service.value);
             }
+            else
+                invoke_only = read_invoke_only_response(bytes);
         }
     }
 
@@ -352,7 +533,18 @@ void Analyzer::DeliverPacket(int len, const u_char* data, bool orig, uint64_t, c
         pdu = recover_confirmed_response(invoke_id);
         pdu->AsRecordVal()->AssignField("varlist_deletable_without_members", *varlist_deletable_without_members);
     }
+    else if (decoded.code != RC_OK && invoke_only) {
+        // Preserve the decoder diagnostic above and only publish the observed ID.
+        pdu = recover_confirmed_response(*invoke_only);
+        pdu->AsRecordVal()->AssignField("invoke_id_only_response", true);
+    }
+    else if (decoded.code != RC_OK && repair && repair->obtain_without_destination)
+        pdu = recover_incomplete_obtain(*repair->obtain_without_destination);
+
     if (pdu && repair) {
+        if (!repair->incomplete_children.empty() &&
+            !mark_incomplete_children(pdu->AsRecordVal(), repair->incomplete_children))
+            return;
         if (repair->source_server)
             pdu->AsRecordVal()->AssignField("obtain_source_server", make_intrusive<StringVal>(*repair->source_server));
         if (repair->unsupported_access)

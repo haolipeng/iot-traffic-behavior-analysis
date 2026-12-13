@@ -72,6 +72,8 @@ export {
         name_list_response: NameListResponseProjection &optional;
         var_attributes_response: VariableAttributesProjection &optional;
         varlist_deletable_without_members: bool &optional;
+        invoke_id_only_response: bool &optional;
+        obtain_without_destination: bool &optional;
     };
 
     type ServiceMetadata: record {
@@ -326,8 +328,9 @@ function selected_service(fields: record_field_table): string {
 function service_metadata(pdu: MMSpdu): ServiceMetadata {
     if (pdu?$confirmed_RequestPDU) {
         local request = pdu$confirmed_RequestPDU;
-        return [$pdu_type="confirmed_request", $invoke_id=request$invokeID,
-                $service=selected_service(record_fields(request$confirmedServiceRequest))];
+        local request_service = pdu?$obtain_without_destination && pdu$obtain_without_destination
+            ? "obtain_file" : selected_service(record_fields(request$confirmedServiceRequest));
+        return [$pdu_type="confirmed_request", $invoke_id=request$invokeID, $service=request_service];
     }
     if (pdu?$confirmed_ResponsePDU) {
         local response = pdu$confirmed_ResponsePDU;

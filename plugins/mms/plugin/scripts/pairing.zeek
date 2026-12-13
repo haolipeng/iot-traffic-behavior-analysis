@@ -45,7 +45,8 @@ function remember_call(c: connection, direction: string, invokeID: int, service:
 
 # Capture the association before retiring the slot. Queued projections own
 # their request choice and do not consult the pending table.
-function complete_call(c: connection, direction: string, metadata: ServiceMetadata): ConfirmedServiceRequest {
+function complete_call(c: connection, direction: string, metadata: ServiceMetadata,
+                       invoke_only: bool): ConfirmedServiceRequest {
     local choice: ConfirmedServiceRequest;
     local origin = direction == "orig_to_resp" ? "resp_to_orig" : "orig_to_resp";
     local invokeID = metadata$invoke_id;
@@ -54,6 +55,13 @@ function complete_call(c: connection, direction: string, metadata: ServiceMetada
         return choice;
 
     local call = c$mms_pending_calls[origin, invokeID];
+    # 缺少服务字段时仅报告已有的歧义，不取出请求，也不减少待处理计数。
+    if (invoke_only) {
+        if (call?$overlapping_services)
+            metadata$call_status = "ambiguous";
+        return choice;
+    }
+
     local response = metadata$pdu_type == "confirmed_response";
     local service = metadata$service;
     if (call?$overlapping_services) {
@@ -187,14 +195,17 @@ function publish_pdu(c: connection, direction: string, pdu: MMSpdu, pdu_seq: cou
 function process_pdu(c: connection, direction: string, pdu: MMSpdu, pdu_seq: count,
                      ts: time, metadata: ServiceMetadata) {
     local choice: ConfirmedServiceRequest;
+    local invoke_only = pdu?$invoke_id_only_response && pdu$invoke_id_only_response;
     if (metadata$pdu_type == "confirmed_request")
         remember_call(c, direction, metadata$invoke_id, metadata$service,
                       pdu$confirmed_RequestPDU$confirmedServiceRequest, pdu_seq);
     else if (metadata$pdu_type == "confirmed_response" || metadata$pdu_type == "confirmed_error")
-        choice = complete_call(c, direction, metadata);
+        choice = complete_call(c, direction, metadata, invoke_only);
 
     if (log_pdu || pdu?$var_attributes_response)
         publish_pdu(c, direction, pdu, pdu_seq, ts, metadata, choice);
+    if (invoke_only)
+        return;
     if (metadata?$call_status || (metadata$pdu_type == "confirmed_request" && metadata$service == "file_read"))
         event project_confirmed_pdu(c, direction, pdu, pdu_seq, metadata, choice);
 }

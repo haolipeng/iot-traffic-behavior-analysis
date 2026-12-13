@@ -19,6 +19,8 @@ function visit_data_tree(data: Data, project: DataTreeProjection, budget: DataTr
 
     # Each ancestor observes omissions anywhere in its own subtree.
     local before = budget$truncations;
+    if (data?$incomplete_children && data$incomplete_children)
+        ++budget$truncations;
     if (depth > data_tree_max_depth)
         ++budget$truncations;
     else {

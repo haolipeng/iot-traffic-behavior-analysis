@@ -304,7 +304,13 @@ void PRES_Analyzer::forward_mms_diagnostic(int len, const u_char* data, bool ori
         std::string_view invoke, service;
         if ((tag != 0xa0 && tag != 0xa1) || !read_field(body, 0x02, invoke))
             return;
-        if (tag == 0xa1) {
+        if (read_field(body, tag == 0xa0 ? 0xa5 : 0xa4, service)) {
+            // Only a complete Write request or Read response envelope.
+            // MMS handles incomplete children inside a bounded Data value.
+            if (!body.empty() || !is_unsigned32(invoke))
+                return;
+        }
+        else if (tag == 0xa1) {
             if (!read_field(body, 0xa1, service))
                 return; // GetNameList response diagnostics.
         }

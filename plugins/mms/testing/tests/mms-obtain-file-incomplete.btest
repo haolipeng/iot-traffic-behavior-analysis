@@ -1,0 +1,59 @@
+# @TEST-DOC: Keep the ObtainFile envelope when destinationFile is absent, without a file operation.
+# Unmodified suricata-verify tests-industrial/mms/alerts inputs:
+# 203 mms-obtain-file-source-malformed, 206 mms-config-file-missing-dst.
+# @TEST-EXEC: sh -eu replay.sh
+# @TEST-EXEC: python3 check.py
+
+# @TEST-START-FILE replay.sh
+for id in 203 206; do
+    for mode in T F; do
+        mkdir "$id-$mode"
+        (cd "$id-$mode" && run-mms-zeek zeek -C -r "$TRACES/obtain-file-no-destination-$id.pcap" \
+            local "$PACKAGE" ../observe.zeek mms::log_pdu="$mode" >events.out)
+    done
+done
+# @TEST-END-FILE
+
+# @TEST-START-FILE observe.zeek
+module mms;
+
+event mms_pdu(c: connection, is_orig: bool, pdu: MMSpdu) {
+    local meta = service_metadata(pdu);
+    print fmt("pdu %s %s", meta$pdu_type, meta$service);
+}
+
+event obtainFileRequest(c: connection, direction: string, invokeID: int, pdu: ObtainFile_Request, pdu_seq: count) {
+    Reporter::fatal("a request without a destination must not trigger a file operation");
+}
+# @TEST-END-FILE
+
+# @TEST-START-FILE check.py
+import json
+from pathlib import Path
+
+for invoke in (203, 206):
+    for mode in ("T", "F"):
+        folder = Path(f"{invoke}-{mode}")
+        for log in ("weird.log", "mms_parse_status.log"):
+            assert "mms_parse_error" in (folder / log).read_text(), folder
+        ops = folder / "mms_file_service.log"
+        if ops.exists():
+            assert not any(s and not s.startswith("#") for s in ops.read_text().splitlines())
+        events = [s for s in (folder / "events.out").read_text().splitlines() if s.startswith("pdu ")]
+        assert len(events) == (4 if mode == "T" else 3), events
+        assert events.count("pdu confirmed_request obtain_file") == (1 if mode == "T" else 0)
+        assert events[-1] == "pdu confirmed_response obtain_file"
+    assert not Path(f"{invoke}-F/mms_pdu.log").exists()
+    rows = list(map(json.loads, Path(f"{invoke}-T/mms_pdu.log").read_text().splitlines()))
+    assert [p["pdu_seq"] for p in rows] == [1, 2, 3, 4]
+    req, rsp = rows[2:]
+    assert req["uid"] == rsp["uid"]
+    assert req["pdu_type"] == "confirmed_request" and req["direction"] == "orig_to_resp"
+    assert rsp["pdu_type"] == "confirmed_response" and rsp["direction"] == "resp_to_orig"
+    for pdu in (req, rsp):
+        assert type(pdu["invoke_id"]) is int and pdu["invoke_id"] == invoke
+        assert pdu["service"] == "obtain_file"
+        assert not any(k.startswith("file_") for k in pdu), pdu
+    assert rsp["call_status"] == "matched" and rsp["request_pdu_seq"] == req["pdu_seq"]
+    assert rsp["request_service"] == "obtain_file"
+# @TEST-END-FILE

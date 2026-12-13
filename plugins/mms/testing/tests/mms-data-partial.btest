@@ -1,0 +1,44 @@
+# @TEST-DOC: Keep the decodable siblings of an incomplete nested MMS Data element.
+# Traces are the synthetic suricata-verify tests-industrial/mms/protocol-parsing/
+# mms-data-{read,write}-malformed-propagation inputs, without modification.
+# @TEST-EXEC: mkdir read write legacy
+# @TEST-EXEC: cd read && run-mms-zeek zeek -C -r "$TRACES/data-read-malformed-propagation.pcap" local "$PACKAGE" mms::log_pdu=T
+# @TEST-EXEC: cd write && run-mms-zeek zeek -C -r "$TRACES/data-write-malformed-propagation.pcap" local "$PACKAGE" mms::log_pdu=T
+# @TEST-EXEC: python3 check.py
+# @TEST-EXEC: cd legacy && run-mms-zeek zeek -C -r "$TRACES/data-write-malformed-propagation.pcap" local "$PACKAGE" mms::log_pdu=F
+# @TEST-EXEC: test ! -s legacy/mms_pdu.log && grep -q pres_parse_error legacy/weird.log
+
+# @TEST-START-FILE check.py
+import json
+from pathlib import Path
+
+for service in ("read", "write"):
+    logs = Path(service)
+    assert "pres_parse_error" in (logs / "weird.log").read_text()
+    rows = [json.loads(line) for line in (logs / "mms_pdu.log").read_text().splitlines()]
+    calls = [pdu for pdu in rows if pdu.get("invoke_id") == 100]
+    assert len(calls) == 2, calls
+    request, response = calls
+    assert request["pdu_type"] == "confirmed_request" and response["pdu_type"] == "confirmed_response"
+    assert request["uid"] == response["uid"] and request["service"] == response["service"] == service
+    assert response["call_status"] == "matched" and response["request_pdu_seq"] == request["pdu_seq"]
+
+    if service == "write":
+        item, = request["write_items"]
+        assert item["variable"]["item"] == "BudgetValue0"
+        root = item["data"]
+        assert root["parse_status"] == "unsupported"
+        assert response["write_results"] == [{"success": True}]
+    else:
+        assert response["truncated"] is False and response["result_count"] == 1
+        result, = response["results"]
+        assert result["success"] is True
+        root = result["data"]
+
+    inner, sibling = root["children"]
+    array, = inner["children"]
+    assert [node["type"] for node in (root, inner, array)] == ["structure", "structure", "array"]
+    assert all(node["truncated"] is True for node in (root, inner, array))
+    assert array["children"] == [{"index": 0, "type": "unsigned", "value": 7}]
+    assert sibling == {"index": 1, "type": "unsigned", "value": 42}
+# @TEST-END-FILE

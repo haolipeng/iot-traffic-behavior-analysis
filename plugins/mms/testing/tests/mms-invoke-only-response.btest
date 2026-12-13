@@ -1,0 +1,103 @@
+# @TEST-DOC: Report the two invoke-only responses without inventing a GetNameList result.
+# Unmodified suricata-verify tests-industrial/mms/protocol-parsing/mms-expect-get-name-list/input.pcap
+# @TEST-EXEC: mkdir enabled legacy
+# @TEST-EXEC: cd enabled && run-mms-zeek zeek -C -r "$TRACES/invoke-only-response.pcap" local "$PACKAGE" ../observe.zeek mms::log_pdu=T >events.out
+# @TEST-EXEC: cd legacy && run-mms-zeek zeek -C -r "$TRACES/invoke-only-response.pcap" local "$PACKAGE" ../observe.zeek mms::log_pdu=F >events.out
+# @TEST-EXEC: zeek -b "$PACKAGE/../plugin/scripts/__preload__.zeek" "$PACKAGE/../plugin/scripts/events.zeek" "$PACKAGE/pdu_log.zeek" pending.zeek mms::log_pdu=T
+# @TEST-EXEC: python3 check.py
+
+# @TEST-START-FILE observe.zeek
+module mms;
+
+# Observe the actual decoder events, independently of the JSON writer.
+event mms_pdu(c: connection, is_orig: bool, pdu: MMSpdu) &priority=-10 {
+    local only_id = pdu?$invoke_id_only_response && pdu$invoke_id_only_response;
+    print fmt("pdu %d %s", c$mms_pdu_seq, only_id);
+}
+# @TEST-END-FILE
+
+# @TEST-START-FILE pending.zeek
+module mms;
+
+# An unknown request must remain available for a subsequent confirmed error.
+event zeek_init() {
+    local id: conn_id = [$orig_h=192.0.2.1, $orig_p=12345/tcp, $resp_h=192.0.2.2, $resp_p=102/tcp];
+    local ep: endpoint = [$size=0, $state=0, $flow_label=0];
+    local c: connection = [$id=id, $orig=ep, $resp=ep, $start_time=network_time(), $duration=0sec,
+                           $service=set("mms"), $history="", $uid="C1"];
+    local request: ConfirmedServiceRequest;
+    local response: ConfirmedServiceResponse;
+    local req: Confirmed_RequestPDU = [$invokeID=42, $confirmedServiceRequest=request];
+    local rsp: Confirmed_ResponsePDU = [$invokeID=42, $confirmedServiceResponse=response];
+    event mms_pdu(c, T, [$confirmed_RequestPDU=req]);
+    event mms_pdu(c, F, [$confirmed_ResponsePDU=rsp, $invoke_id_only_response=T]);
+    local err: Confirmed_ErrorPDU = [$invokeID=42, $serviceError=[$errorClass=[$access=ServiceError_object_non_existent]]];
+    event mms_pdu(c, F, [$confirmed_ErrorPDU=err]);
+
+    # Two overlapping calls. Only complete responses may retire them.
+    local identify_choice: ConfirmedServiceRequest = [$identify=T];
+    local query: Confirmed_RequestPDU = [$invokeID=42, $confirmedServiceRequest=identify_choice];
+    local ident: Identify_Response = [$vendorName="Example", $modelName="IED", $revision="1"];
+    local answer: ConfirmedServiceResponse = [$identify=ident];
+    local full: Confirmed_ResponsePDU = [$invokeID=42, $confirmedServiceResponse=answer];
+    event mms_pdu(c, T, [$confirmed_RequestPDU=query]);
+    event mms_pdu(c, T, [$confirmed_RequestPDU=query]);
+    event mms_pdu(c, T, [$confirmed_ResponsePDU=rsp, $invoke_id_only_response=T]);
+    event mms_pdu(c, F, [$confirmed_ResponsePDU=rsp, $invoke_id_only_response=T]);
+    event mms_pdu(c, F, [$confirmed_ResponsePDU=full]);
+    event mms_pdu(c, F, [$confirmed_ResponsePDU=rsp, $invoke_id_only_response=T]);
+    event mms_pdu(c, F, [$confirmed_ResponsePDU=full]);
+    event mms_pdu(c, F, [$confirmed_ResponsePDU=rsp, $invoke_id_only_response=T]);
+}
+# @TEST-END-FILE
+
+# @TEST-START-FILE check.py
+import json
+from pathlib import Path
+
+for directory, count, marked in (("enabled", 6, {4, 6}), ("legacy", 4, set())):
+    events = Path(directory, "events.out").read_text().splitlines()
+    assert [line for line in events if line.startswith("pdu ")] == [
+        f"pdu {seq} {'T' if seq in marked else 'F'}" for seq in range(1, count + 1)
+    ], events
+    names = Path(directory, "mms_name_list.log")
+    if names.exists():
+        assert not any(line and not line.startswith("#") for line in names.read_text().splitlines())
+    assert "mms_parse_error" in Path(directory, "weird.log").read_text()
+    assert "mms_parse_error" in Path(directory, "mms_parse_status.log").read_text()
+assert not Path("legacy/mms_pdu.log").exists()
+rows = [json.loads(line) for line in Path("enabled/mms_pdu.log").read_text().splitlines()]
+assert [p["pdu_type"] for p in rows] == [
+    "initiate_request", "initiate_response", "confirmed_request",
+    "confirmed_response", "conclude_request", "confirmed_response",
+], rows
+assert [p["pdu_seq"] for p in rows] == list(range(1, 7))
+assert rows[2]["service"] == "get_name_list"
+for p in (rows[2], rows[3], rows[5]):
+    assert type(p["invoke_id"]) is int and p["invoke_id"] == 0, p
+for p in (rows[3], rows[5]):
+    assert p["uid"] == rows[2]["uid"] and p["direction"] == "resp_to_orig"
+    assert p["service"] == "unknown"
+    assert p["call_status"] == "unmatched"
+    assert set(p) == {"ts", "uid", "id", "pdu_seq", "direction", "pdu_type",
+                      "invoke_id", "service", "call_status"}, p
+
+req, rsp, err, *overlap = map(json.loads, Path("mms_pdu.log").read_text().splitlines())
+assert req["service"] == rsp["service"] == "unknown"
+assert rsp["call_status"] == "unmatched" and "request_pdu_seq" not in rsp
+assert err["pdu_type"] == "confirmed_error" and err["call_status"] == "matched"
+assert err["request_pdu_seq"] == req["pdu_seq"]
+
+assert [p["service"] for p in overlap[:2]] == ["identify", "identify"]
+responses = overlap[2:]
+assert [(p["direction"], p["service"], p["call_status"]) for p in responses] == [
+    ("orig_to_resp", "unknown", "unmatched"),
+    ("resp_to_orig", "unknown", "ambiguous"),
+    ("resp_to_orig", "identify", "ambiguous"),
+    ("resp_to_orig", "unknown", "ambiguous"),
+    ("resp_to_orig", "identify", "ambiguous"),
+    ("resp_to_orig", "unknown", "unmatched"),
+], responses
+for p in responses:
+    assert "request_pdu_seq" not in p and "request_service" not in p
+# @TEST-END-FILE
