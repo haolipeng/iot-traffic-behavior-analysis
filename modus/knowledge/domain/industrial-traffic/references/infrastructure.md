@@ -4,6 +4,9 @@ anchors:
     - Dockerfile
     - entrypoint.sh
     - zeek/scripts/site/local.zeek
+    - plugins/sess/testing/btest.cfg
+    - plugins/sess/testing/Scripts/get-zeek-env
+    - plugins/sess/testing/tests/standalone.spicy
     - plugins/mms/testing/btest.cfg
     - plugins/mms/testing/Scripts/run-mms-zeek
     - plugins/goose/testing/btest.cfg
@@ -39,6 +42,10 @@ Debian trixie 多阶段镜像先编译仓内 Zeek，再构建 Spicy 插件 TPKT�
 ### MMS 回放
 
 使用当前 Zeek 前缀的 `zeek-config`、`bifcl`、`btest`。安排 ISO 依赖，先用 `zeek -NN` 核对动态插件和分析器。已有 CMake 配置时，重新构建当前工作树的 MMS 插件与 `test-parser`。在插件的 `testing` 目录运行 `btest -c btest.cfg`，可用 `tests.mms-read-journal`、`tests.mms-pdu-json-read`、`tests.mms-read-var-access-invoke-id` 作为定向入口。回放包装脚本优先使用当前构建目录中的 MMS，有本地 PRES 时也优先使用。原生 BER 测试失败时应先确认 `test-parser` 与当前源码对应，再看回放证据。
+
+在仓库根目录运行 `make -C plugins/sess/testing test`。`tests.standalone` 用 Spicy 源码检查独立和串联的会话报文，`tests.trace` 用 Zeek 插件逐条核对回放事件。两者结果不一致时，先确认 `plugins/sess/build/sess.hlto` 已重新构建。
+
+若 TPKT、COTP 和 SESS 的本地构建产物齐全，且 `ZEEK_SPICY_MODULE_PATH` 未设置或为空，SESS 测试将 `ZEEK_PLUGIN_PATH` 指向本地 SESS 构建目录，并只从同级 TPKT 和 COTP 构建目录加载依赖。这可避免同时加载系统或 zkg 安装的 SESS。若依赖未在同级构建或已指定模块搜索路径，测试沿用原有插件搜索方式。单独执行 Zeek 回放时需另行核对实际加载路径。
 
 <a id="goose-tests"></a>
 

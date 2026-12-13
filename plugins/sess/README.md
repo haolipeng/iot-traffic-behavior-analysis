@@ -32,7 +32,11 @@ If users have ZKG configured to load packages (see `@load packages` in the( [ZKG
 
 ## Logging
 
-This analyzer does not log anything, but is used purely to attach the OSI presentation layer.
+With the SESS scripts loaded, `sess.log` records session PDU counts and
+payload bytes for each direction when Zeek removes the connection.
+A Give Tokens PDU followed by a Data Transfer PDU contributes two events
+to the packet count. An empty Give Tokens PDU contributes no payload
+bytes. Only nonempty payloads are forwarded to PRES when it is available.
 
 ## License
 
