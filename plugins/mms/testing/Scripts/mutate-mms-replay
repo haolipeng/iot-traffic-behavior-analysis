@@ -49,6 +49,15 @@ def main(variant, source, destination):
         rows = load(log)
         edit_payload(rows, variant)
         save(log, rows)
+    elif variant == "wrong-eve-direction":
+        eve = Path(destination) / "suricata/eve.json"
+        events = load(eve)
+        row = next(event["iec61850_mms"] for event in events
+                   if event.get("event_type") == "iec61850_mms"
+                   and event["iec61850_mms"].get("service") == "read"
+                   and event["iec61850_mms"]["pdu_type"] == "confirmed_response")
+        row["direction"] = "request" if row["direction"] == "response" else "response"
+        save(eve, events)
     elif variant == "missing-pdu":
         save(log, load(log)[:-1])
     elif variant == "missing-log":

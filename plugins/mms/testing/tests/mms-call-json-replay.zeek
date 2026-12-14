@@ -5,33 +5,6 @@
 
 module MMSReplay;
 
-function check_direction(source: Value, target: Value, direction: string)
-    {
-    expect(target, "direction", to_json(direction));
-    local src = direction == "orig_to_resp" ? "orig" : "resp";
-    local dst = direction == "orig_to_resp" ? "resp" : "orig";
-    same_field(target, fmt("id/%s_h", src), source, "src_ip");
-    same_field(target, fmt("id/%s_p/port", src), source, "src_port");
-    same_field(target, fmt("id/%s_h", dst), source, "dest_ip");
-    same_field(target, fmt("id/%s_p/port", dst), source, "dest_port");
-    }
-
-function check_call(source: Values, target: Values, kind: string, invoke: string, direction: string): Value
-    {
-    local kind_rows = select_rows(source, "iec61850_mms/pdu_type", to_json(kind));
-    local eve = one(select_rows(kind_rows, "iec61850_mms/invoke_id", invoke), "EVE PDU");
-    local actual = find_pdu(target, kind, invoke);
-    check_direction(eve, actual, direction);
-    return get(eve, "iec61850_mms");
-    }
-
-function expect_link(response: Value, request: Value)
-    {
-    expect(response, "call_status", to_json("matched"));
-    same_field(response, "uid", request, "uid");
-    same_field(response, "request_pdu_seq", request, "pdu_seq");
-    }
-
 function check_errors()
     {
     local source = rows("read-error/eve");

@@ -245,6 +245,12 @@ def pair_json(left, right):
         compared = {key: value for key, value in actual.items() if key not in additional}
     differences = [key for key in sorted(expected.keys() | compared.keys())
                    if key not in expected or key not in compared or not equal_json(expected[key], compared[key])]
+    # MMS operations can be initiated by either TCP endpoint. Check flow direction
+    # independently of the service role. A suppressed report has no EVE row.
+    if eve_line is not None:
+        direction = "request" if logged["direction"] == "orig_to_resp" else "response"
+        if pdu.get("direction") != direction:
+            differences.append("direction")
     return dict(status="member_mismatch" if differences else "match", expected=expected, actual=actual,
                 differences=differences, flow_id=flow_id, uid=logged["uid"], pdu_seq=logged["pdu_seq"],
                 **{field: logged[field] for field in ("call_status", "request_pdu_seq", "request_service")

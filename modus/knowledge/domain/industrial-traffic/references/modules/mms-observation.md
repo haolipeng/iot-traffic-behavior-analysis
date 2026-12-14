@@ -21,6 +21,8 @@ anchors:
     - plugins/mms/testing/Traces/invoke-only-response.pcap
     - plugins/mms/testing/tests/mms-data-partial.btest
     - plugins/mms/testing/tests/mms-read-journal.btest
+    - plugins/mms/testing/tests/mms-read-journal-json-replay.zeek
+    - plugins/mms/testing/Scripts/compare-mms.py
     - plugins/mms/testing/tests/mms-pdu-json-read.zeek
     - plugins/mms/testing/tests/mms-read-var-access-invoke-id.zeek
     - plugins/mms/testing/Traces/read-journal-session.pcap
@@ -74,6 +76,8 @@ sequenceDiagram
 ```
 
 **贯穿案例。** `tests.mms-read-journal` 从仓库内的会话样本生成回放输入，先用原生 `test-parser` 检查 BER，再以 `mms::log_pdu=T` 运行 Zeek。用例包含调用号 `7` 的请求和 `object-non-existent` 服务错误。两行的 `uid` 相同，错误行的 `call_status` 为 `matched`，其 `request_pdu_seq` 指回请求行。非法引用用例覆盖解码错误，测试还检查异常在 `weird.log` 有迹可循。以上为样本内的观察结果。
+
+双端测试 `tests.mms-read-journal-json-replay` 使用另一份 TCP/1102 样本。调用 85 返回四条记录，调用 86 从第二条之后续读，返回的两条记录应与前页末两条同序。调用 87 的 `confirmed_error` 没有服务名，需单独核对 EVE 的 `flow_id`、两端地址和端口，以及 Zeek 的请求关联。EVE 的 `direction` 按连接方向解释，`request` 对应 `orig_to_resp`，`response` 对应 `resp_to_orig`。服务角色由 PDU 类型判断。
 
 若只捕获到响应，可能看到 `unmatched`。同方向在回应前复用相同调用号时，可能看到 `ambiguous`。这两种状态都缺可靠请求上下文，不能从相似时间或相同调用号硬补对象路径。若连 PDU 都未解码，先查看 `weird.log` 和启用的解析状态输出，再核对插件加载和 ISO 栈日志。恢复取证依赖包含请求与响应的原始捕获，或从足够早的样本位置重新回放。
 

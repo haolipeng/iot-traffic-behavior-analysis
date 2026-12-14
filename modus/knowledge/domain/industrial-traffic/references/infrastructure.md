@@ -7,6 +7,8 @@ anchors:
     - plugins/sess/testing/btest.cfg
     - plugins/sess/testing/Scripts/get-zeek-env
     - plugins/sess/testing/tests/standalone.spicy
+    - plugins/mms/testing/Makefile
+    - plugins/mms/testing/Scripts/run-replay-suite
     - plugins/mms/testing/btest.cfg
     - plugins/mms/testing/Scripts/run-mms-zeek
     - plugins/goose/testing/btest.cfg
@@ -41,7 +43,9 @@ Debian trixie 多阶段镜像先编译仓内 Zeek，再构建 Spicy 插件 TPKT�
 
 ### MMS 回放
 
-使用当前 Zeek 前缀的 `zeek-config`、`bifcl`、`btest`。安排 ISO 依赖，先用 `zeek -NN` 核对动态插件和分析器。已有 CMake 配置时，重新构建当前工作树的 MMS 插件与 `test-parser`。在插件的 `testing` 目录运行 `btest -c btest.cfg`，可用 `tests.mms-read-journal`、`tests.mms-pdu-json-read`、`tests.mms-read-var-access-invoke-id` 作为定向入口。回放包装脚本优先使用当前构建目录中的 MMS，有本地 PRES 时也优先使用。原生 BER 测试失败时应先确认 `test-parser` 与当前源码对应，再看回放证据。
+使用当前 Zeek 前缀的 `zeek-config`、`bifcl`、`btest`。安排 ISO 依赖，先用 `zeek -NN` 核对动态插件和分析器。已有 CMake 配置时，重新构建当前工作树的 MMS 插件与 `test-parser`。在 `plugins/mms/testing` 中执行 `make test`，每次从同一份输入重新生成 Suricata EVE 和 Zeek 日志。需要同级 `suricata-verify`、已构建的 Suricata 和补充抓包目录 `MMS_REPLAY_INPUTS`，其默认位置为 `.tmp-replay/inputs`。依赖与输入清单见 `Scripts/README`。检查 `.tmp-replay/suite.*` 下的单例回放日志和 `btest.log`。缺少输入、回放失败、测试失败或跳过都会使整次检查失败。
+
+仅调试本地用例时运行 `make test-local`。未配置回放目录时，依赖外部日志的检查会跳过。使用 `btest -c btest.cfg` 筛选时，可用 `tests.mms-read-journal`、`tests.mms-pdu-json-read`、`tests.mms-read-var-access-invoke-id` 作为定向入口。回放包装脚本优先使用当前构建目录中的 MMS，有本地 PRES 时也优先使用。原生 BER 测试失败时应先确认 `test-parser` 与当前源码对应，再看回放证据。
 
 在仓库根目录运行 `make -C plugins/sess/testing test`。`tests.standalone` 用 Spicy 源码检查独立和串联的会话报文，`tests.trace` 用 Zeek 插件逐条核对回放事件。两者结果不一致时，先确认 `plugins/sess/build/sess.hlto` 已重新构建。
 

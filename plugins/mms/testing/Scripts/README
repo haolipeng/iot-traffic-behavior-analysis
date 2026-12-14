@@ -23,8 +23,33 @@ Run from plugins/mms/testing with Zeek's bin directory and rg in PATH:
 
   make test
 
-The suite discovers 60 cases. Without external replay variables, 38 run and 22 skip. The dual-engine Read test uses a local copy
-of read_response_two_floats.pcap and the built Suricata checkout:
+The default target runs Scripts/run-replay-suite. It regenerates both
+engines' logs in a new .tmp-replay/suite.* directory, runs BTest and fails
+on missing inputs, replay errors, failed checks or skipped tests. Inspect
+btest.log and the per-case logs in that directory. Set MMS_REPLAY_JOBS to
+control parallelism (default 4).
+
+Use the built MMS plugin, its ISO stack, Bash, Python 3 with Scapy, strace,
+Zeek, BTest and the sibling checkouts suricata-verify and
+suricata-8.0.4-study (built). Override paths with SURICATA_VERIFY_DIR,
+MMS_READ_REPLAY_SURICATA and MMS_READ_REPLAY_ZEEK_BINARY. Put the additional
+PCAPs in .tmp-replay/inputs, or point MMS_REPLAY_INPUTS at their directory.
+The replay input archive unpacks under .tmp-replay with the following files.
+
+  mms-btest-absent.pcap                mms-btest-array.pcap
+  mms-btest-derived-response-only.pcap mms-btest-empty.pcap
+  mms-btest-exact.pcap                 mms-btest-missing-segment.pcap
+  mms-btest-overflow.pcap              mms-btest-wide-array.pcap
+  mms-check-cancel.pcap                mms-check-read-error.pcap
+  mms-check-two-floats.pcap
+
+  unzip MMS-replay-inputs.zip -d .tmp-replay
+  (cd .tmp-replay && sha256sum -c inputs.sha256)
+  make test
+
+For standalone development, make test-local runs btest -c btest.cfg directly.
+Without preconfigured replay variables it skips cases that use external logs.
+The separate dual-engine Read smoke test takes a local copy of the capture.
 
   MMS_READ_REPLAY_PCAP=/absolute/path/to/read_response_two_floats.pcap make test-replay
 
@@ -78,6 +103,21 @@ built MMS plugin first, so its native analyzer and event scripts are loaded
 together. Build the MMS plugin in that checkout before running a replay.
 The SSH form uses batch-mode SSH/SCP from the Suricata host. It removes the
 remote scratch directory after a successful copy and reports it on failure.
+
+For the service direction matrix, set MMS_JSON_SERVICE_REPLAYS to the parent
+of the 51 replay directories named in Files/mms-service-json-directions.tsv.
+Use the case name directly under that directory. Replay
+mms-expect-information-report-variables with --log-pdu-json
+--mms-report-port 1102 --mms-report-mode detail. The same capture covers
+InformationReport and both ReadJournal directions. Run both checks from
+plugins/mms/testing.
+
+  btest -c btest.cfg tests/mms-service-json-directions.zeek tests/mms-read-journal-json-replay.zeek
+
+The first test checks 42 request, 42 response and 3 unconfirmed service
+directions. The second checks pagination and the separate ConfirmedError
+for invoke ID 87, which has no service name. It checks the flow, addresses,
+ports, direction and request association for the error.
 
 From plugins/mms/testing, generate the synthetic service and boundary PCAPs
 using the session template from the suricata-verify checkout.

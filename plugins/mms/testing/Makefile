@@ -1,6 +1,9 @@
-.PHONY: test test-replay
+.PHONY: test test-local test-replay
 
 test:
+	@Scripts/run-replay-suite
+
+test-local:
 	@btest -c btest.cfg
 
 test-replay: export MMS_READ_REPLAY_SURICATA ?= $(abspath ../../../../suricata-8.0.4-study)

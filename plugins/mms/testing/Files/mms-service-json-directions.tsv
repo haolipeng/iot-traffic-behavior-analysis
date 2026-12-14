@@ -33,6 +33,8 @@ protocol-parsing/mms-expect-gva-basic/input.pcap	get_variable_access_attributes	
 protocol-parsing/mms-expect-gva-optional-address/input.pcap	get_variable_access_attributes	confirmed_response
 protocol-parsing/mms-expect-gva-structure/input.pcap	get_variable_access_attributes	confirmed_response
 protocol-parsing/mms-expect-information-report-variables/input.pcap	information_report	unconfirmed
+protocol-parsing/mms-expect-information-report-variables/input.pcap	read_journal	confirmed_request
+protocol-parsing/mms-expect-information-report-variables/input.pcap	read_journal	confirmed_response
 protocol-parsing/mms-expect-named-list/input.pcap	get_named_variable_list_attributes	confirmed_request
 protocol-parsing/mms-expect-named-list/input.pcap	get_named_variable_list_attributes	confirmed_response
 protocol-parsing/mms-expect-read-optional-variable-access-specification/input.pcap	read	confirmed_response

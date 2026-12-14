@@ -19,13 +19,16 @@ event ready()
         expect(response, "status", to_json("member_mismatch"));
         expect(response, "differences", "[\"results\"]");
         }
+    response = find_pdu(compared("wrong-eve-direction", 1), "confirmed_response", "1");
+    expect(response, "status", to_json("member_mismatch"));
+    expect(response, "differences", "[\"direction\"]");
     finish();
     }
 
 # @TEST-START-FILE collect.sh
 scratch=$(mktemp -d ./read-replay.XXXXXXXX)
 trap 'rm -rf -- "$scratch"' EXIT
-for variant in json-read reorder drop string; do
+for variant in json-read reorder drop string wrong-eve-direction; do
     mutate-mms-replay "$variant" "$MMS_JSON_READ_REPLAY" "$scratch/$variant"
     mms-replay-data compare "$variant" "$scratch/$variant" read
 done

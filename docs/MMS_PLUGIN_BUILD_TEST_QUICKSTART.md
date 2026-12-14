@@ -63,12 +63,13 @@ zeek -NN | rg -i 'MMS|ISO_1_0_9506'
 
 ## 4. 运行 MMS 插件测试
 
-### 自带 btest
+### 双端回放与本地测试
 
-```bash
-cd plugins/mms/testing
-PATH=../build:$PATH btest -c btest.cfg
-```
+从仓库根目录运行 `make -C plugins/mms/testing test`。默认入口重新生成 Suricata EVE 和 Zeek 日志。缺少输入、回放出错、用例失败或跳过都会导致命令失败。每次回放结果保存在 `plugins/mms/testing/.tmp-replay/suite.*`。
+
+需要已构建的 Suricata 和 Zeek 插件、同级 `suricata-verify` 以及 11 份补充抓包。默认从 `plugins/mms/testing/.tmp-replay/inputs` 读取补充抓包，可设置 `MMS_REPLAY_INPUTS` 指定其他目录。依赖、文件清单和复现步骤见 [测试说明](../plugins/mms/testing/Scripts/README)。
+
+只运行现有环境支持的检查时使用 `make -C plugins/mms/testing test-local`。未配置双端回放目录时，此命令会跳过依赖外部日志的用例。
 
 ### 单个 PCAP 回放
 

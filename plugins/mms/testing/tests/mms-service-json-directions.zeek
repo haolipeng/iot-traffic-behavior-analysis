@@ -61,8 +61,8 @@ event ready()
     local totals: table[string] of count &default=0;
     for ( [name, direction] in service_directions )
         ++totals[direction];
-    require(|totals| == 3 && totals["confirmed_request"] == 41 && totals["confirmed_response"] == 41 && totals["unconfirmed"] == 3,
-            fmt("expected 41 requests, 41 responses and 3 unconfirmed directions, got %s", totals));
+    require(|totals| == 3 && totals["confirmed_request"] == 42 && totals["confirmed_response"] == 42 && totals["unconfirmed"] == 3,
+            fmt("expected 42 requests, 42 responses and 3 unconfirmed directions, got %s", totals));
 
     require(|cases| == 51, fmt("expected 51 replays, got %d", |cases|));
 
@@ -74,8 +74,8 @@ event ready()
         unknown_refs += check_replay(path, cases[path], matrix);
     close(matrix);
     local diagnostic = open("/dev/stderr");
-    print diagnostic, fmt("%d replays: 41 requests, 41 responses, 3 unconfirmed service directions matched (%d unmatched references to unknown services)",
-                          |cases|, unknown_refs);
+    print diagnostic, fmt("%d replays: %d requests, %d responses, %d unconfirmed service directions matched (%d unmatched references to unknown services)",
+                          |cases|, totals["confirmed_request"], totals["confirmed_response"], totals["unconfirmed"], unknown_refs);
     close(diagnostic);
     finish();
     }

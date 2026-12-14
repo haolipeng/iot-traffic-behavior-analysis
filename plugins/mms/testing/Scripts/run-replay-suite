@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""Build fresh dual-engine logs and run every MMS BTest."""
+import csv
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+TESTING = Path(__file__).resolve().parents[1]
+SCRIPTS = TESTING / "Scripts"
+ZEEK = TESTING.parents[2]
+WORK = TESTING / ".tmp-replay"
+INPUTS = Path(os.environ.get("MMS_REPLAY_INPUTS", WORK / "inputs")).resolve()
+VERIFY = Path(os.environ.get("SURICATA_VERIFY_DIR", ZEEK.parent / "suricata-verify")).resolve()
+SURICATA = Path(os.environ.get("MMS_READ_REPLAY_SURICATA", ZEEK.parent / "suricata-8.0.4-study")).resolve()
+BINARY = os.environ.get("MMS_READ_REPLAY_ZEEK_BINARY") or shutil.which("zeek")
+JOBS = int(os.environ.get("MMS_REPLAY_JOBS", "4"))
+
+
+def inputs(work):
+    source = VERIFY / "tests-industrial/mms"
+    generator = VERIFY / "util/generate_mms_service_pcaps.py"
+    generated = work / "generated"
+    for kind in ("json", "call"):
+        subprocess.run([sys.executable, SCRIPTS / f"generate-{kind}-coverage-pcaps.py",
+                        generator, generated], check=True)
+    with (TESTING / "Files/mms-service-json-directions.tsv").open() as manifest:
+        required = {Path(r["pcap"]).parent.name for r in csv.DictReader(manifest, delimiter="\t")}
+    required.update("""
+        mms-data-read-budget-structure mms-data-read-budget-array mms-data-read-depth-propagation
+        mms-data-write-budget-array mms-expect-named-list-segmented mms-expect-get-name-list
+        mms-service-anomaly-get-named-variable-list-attributes mms-service-anomaly-write-response-only
+        mms-control-action-non-control mms-expect-service-information-report mms-fields-write mms-fields-read
+    """.split())
+    required.update("mms-control-write-" + s for s in ("direct", "sbo", "cancel", "malformed", "failure"))
+    paths = {p.parent.name: p for p in source.glob("*/*/input.pcap")
+             if p.parent.name in required or p.parent.name.startswith("mms-name-list-")
+             or (generated / p.parent.name / "input.pcap").is_file()}
+    for p in generated.glob("*/input.pcap"):
+        name = p.parent.name
+        if name in paths and paths[name].read_bytes() != p.read_bytes():
+            sys.exit(f"Different MMS inputs for {name}: {paths[name]} and {p}")
+        paths.setdefault(name, p)
+    paths.update({"mms-check-" + p.stem: p for p in generated.glob("*.pcap")})
+    for name in ("check-two-floats", "check-read-error", "check-cancel", "btest-derived-response-only",
+                 "btest-array", "btest-wide-array", "btest-empty", "btest-absent", "btest-exact",
+                 "btest-overflow", "btest-missing-segment"):
+        paths["mms-" + name] = INPUTS / ("mms-" + name + ".pcap")
+    missing = sorted(required - paths.keys()) + [str(p) for p in paths.values() if not p.is_file()]
+    if missing:
+        sys.exit("Missing MMS inputs: " + ", ".join(missing))
+    for mode in ("default", "off"):
+        paths["mms-report-mode-" + mode] = paths["mms-expect-service-information-report"]
+    return paths
+
+
+def replay(root, name, pcap):
+    args = [SCRIPTS / "replay-mms", "--local", pcap, root / name, SURICATA, ZEEK, BINARY, "--log-pdu-json"]
+    if name == "mms-expect-information-report-variables":
+        args.extend(["--mms-report-port", "1102", "--mms-report-mode", "detail"])
+    elif name != "mms-report-mode-default":
+        detail = name == "mms-expect-service-information-report" or name.startswith("mms-expect-service-report-")
+        args.extend(["--mms-report-mode", "detail" if detail else "off"])
+    with (root.parent / (name + ".log")).open("w") as log:
+        result = subprocess.run(args, stdout=log, stderr=subprocess.STDOUT)
+    if result.returncode:
+        raise SystemExit(f"Replay failed for {name}. See {log.name}")
+
+
+def replay_env(root):
+    def group(name, mapping):
+        folder = root.parent / name
+        folder.mkdir()
+        for alias, case in mapping.items():
+            (folder / alias).symlink_to((root / case).resolve(strict=True), target_is_directory=True)
+        return folder
+
+    calls = {n: "mms-check-" + n for n in ("cancel", "read-error", "reject", "orphan-error", "same-id")}
+    calls["orphan"] = "mms-service-anomaly-write-response-only"
+    names = {p.name: p.name for p in root.iterdir() if p.name.startswith(("mms-expect-get-name-list", "mms-name-list-"))}
+    names["derived-response-only"] = "mms-btest-derived-response-only"
+    variables = {n: "mms-expect-gva-" + n for n in ("basic", "optional-address", "structure")}
+    variables.update({n: "mms-btest-" + n for n in ("array", "wide-array")})
+    lists = {n: "mms-btest-" + n for n in ("empty", "absent", "exact", "overflow", "missing-segment")}
+    lists.update({n: n for n in ("mms-expect-named-list", "mms-expect-named-list-segmented",
+                                 "mms-service-anomaly-get-named-variable-list-attributes")})
+    control = {n: "mms-control-write-" + n for n in ("direct", "sbo", "cancel", "malformed", "failure")}
+    control["non-control"] = "mms-control-action-non-control"
+    modes = {"default": "mms-report-mode-default", "off": "mms-report-mode-off",
+             "detail": "mms-expect-service-information-report"}
+    journal = root / "mms-expect-information-report-variables"
+    download = root / "mms-expect-download-sequence-two-segments"
+    read = root / "mms-check-two-floats"
+    return dict(os.environ,
+                MMS_SERVICE_REPLAYS=root, MMS_JSON_SERVICE_REPLAYS=root, MMS_JSON_SYNTHETIC_REPLAYS=root,
+                MMS_VAR_ATTRIBUTES_REPLAY=group("variables", variables), MMS_NAME_LIST_JSON_REPLAYS=group("names", names),
+                MMS_VARLIST_ATTRIBUTES_JSON_REPLAYS=group("lists", lists), MMS_CALL_JSON_REPLAYS=group("calls", calls),
+                MMS_CONTROL_REPLAYS=group("control", control), MMS_JSON_REPORT_REPLAYS=group("modes", modes),
+                MMS_CALL_READ=root / calls["read-error"], MMS_CALL_ORPHAN=root / calls["orphan"],
+                MMS_READ_FAILURE=root / calls["read-error"], MMS_READ_TREES=root, MMS_COMPARE_READ=read,
+                MMS_COMPARE_LINKED=read, MMS_READ_COUNTS=root / "mms-fields-read",
+                MMS_READ_OPTIONAL=root / "mms-expect-read-optional-variable-access-specification",
+                MMS_COMPARE_REPORT=journal, MMS_JSON_REPORT_PORT_REPLAY=journal, MMS_JSON_READ_REPLAY=read,
+                MMS_DOWNLOAD_ACK_REPLAY=download, MMS_JSON_DOMAIN_REPLAY=download, MMS_JSON_FILE_REPLAYS=root,
+                MMS_JSON_FILE_TRANSFER=root, MMS_JSON_DIRECTORY_REPLAYS=root, MMS_JSON_WRITE_REPLAYS=root,
+                MMS_WRITE_FIELDS=root / "mms-fields-write", MMS_WRITE_TREE=root / "mms-data-write-budget-array",
+                MMS_WRITE_ORPHAN=root / calls["orphan"])
+
+
+def main():
+    if JOBS < 1:
+        sys.exit("MMS_REPLAY_JOBS must be positive")
+    prerequisites = [VERIFY / "util/generate_mms_service_pcaps.py", SURICATA / "src/suricata",
+                     SURICATA / "suricata.yaml", INPUTS]
+    missing = [str(path) for path in prerequisites if not path.exists()]
+    missing.extend(name for name in (BINARY or "zeek", "btest", "rg", "strace") if not shutil.which(name))
+    if missing:
+        sys.exit("Missing MMS replay dependencies: " + ", ".join(missing) +
+                 ". See Scripts/README or use make test-local for standalone checks.")
+    WORK.mkdir(exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix="suite.", dir=WORK))
+    root = work / "services"
+    root.mkdir()
+    paths = inputs(work)
+    print(f"Replaying {len(paths)} MMS inputs in {work}", flush=True)
+    with ThreadPoolExecutor(JOBS) as workers:
+        results = [workers.submit(replay, root, n, p) for n, p in paths.items()]
+        for result in results:
+            result.result()
+    result = subprocess.run(["btest", "-c", "btest.cfg", "-j", str(JOBS), "-d",
+                             "-s", f"workdir={work}/btest", "-s", f"StateFile={work}/.btest.failed.dat"],
+                            env=replay_env(root), cwd=TESTING, text=True, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT)
+    print(result.stdout, end="")
+    (work / "btest.log").write_text(result.stdout)
+    if result.returncode or "skipped" in result.stdout or "tests successful" not in result.stdout:
+        sys.exit("Full MMS replay requires a successful BTest run without skips")
+
+
+if __name__ == "__main__":
+    main()
