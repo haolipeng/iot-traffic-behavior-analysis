@@ -35,6 +35,8 @@ function test_connection(): connection {
     ];
 }
 
+global closed_connection: connection;
+
 event zeek_init() {
     local c = test_connection();
     local request: FileOpen_Request = [
@@ -54,8 +56,11 @@ event zeek_init() {
     local response_1001: Confirmed_ResponsePDU =
         [$invokeID=1001, $confirmedServiceResponse=response_1001_service];
     event mms_pdu(c, F, [$confirmed_ResponsePDU=response_1001]);
+    closed_connection = c;
     event connection_state_remove(c);
+}
 
-    if(c?$mms_file_handles)
+event zeek_done() {
+    if (closed_connection?$mms_file_handles)
         Reporter::fatal("mms_file_handles was not cleared on connection removal");
 }

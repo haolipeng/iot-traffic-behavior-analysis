@@ -6,7 +6,7 @@ const write_item_limit: count = 64;
 
 # 文件句柄状态属于文件服务行为，不属于 invokeID 配对状态。
 redef record connection += {
-    mms_file_handles: table[int] of string &optional;
+    mms_file_handles: table[string, int] of string &optional;
     mms_pdu_seq: count &default=0;
 };
 
