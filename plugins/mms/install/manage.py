@@ -2,6 +2,7 @@
 import argparse
 import fcntl
 import os
+import shlex
 import shutil
 import signal
 import subprocess
@@ -46,12 +47,18 @@ def build(zeek, revision, jobs, scratch, log):
         subprocess.run(["git", "-C", REPO, "archive", revision, "plugins/pres", "plugins/mms"],
                        stdout=archive, check=True)
     subprocess.run(["tar", "--no-same-permissions", "-xf", scratch / "source.tar", "-C", source], check=True)
+    # asn1c includes __FILE__ in legacy constraint diagnostics. Keep the same
+    # source locations as a checkout build, not a per-install scratch path.
+    env = zeek.env.copy()
+    mapping = shlex.quote(f"-ffile-prefix-map={source}={REPO}")
+    for variable in ("CFLAGS", "CXXFLAGS"):
+        env[variable] = f"{env.get(variable, '')} {mapping}".strip()
     for name in ("pres", "mms"):
         folder = source / "plugins" / name
         for command in (["./configure", f"--with-bifcl={zeek.bin}/bifcl", f"--install-root={stage}"],
                         ["cmake", "--build", "build", "-j", str(jobs)],
                         ["tar", "--no-same-permissions", "-xzf", f"build/OSS_{name.upper()}.tgz", "-C", stage]):
-            subprocess.run(command, cwd=folder, env=zeek.env, stdout=log, stderr=subprocess.STDOUT, check=True)
+            subprocess.run(command, cwd=folder, env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
         (stage / ("OSS_" + name.upper()) / "REVISION").write_text(revision + "\n")
     copy(source / "plugins/mms/scripts", stage / "mms")
     copy(zeek.system.site / "local.zeek", stage / "local.zeek")
