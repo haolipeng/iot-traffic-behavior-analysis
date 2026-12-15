@@ -50,11 +50,14 @@ event zeek_init() {
         variableSpecification: VariableSpecification;
         alternateAccess: AlternateAccess &optional;
     };
-    report_variables[0] = [$variableSpecification=variable_spec];
+    # Only the middle result has a name. Do not shift results past an unnamed
+    # variable or emit a report for a result beyond the end of the list.
+    report_variables[0] = [$variableSpecification=[$invalidated=T]];
+    report_variables[1] = [$variableSpecification=variable_spec];
 
     local variable_report: InformationReport = [
         $variableAccessSpecification=[$listOfVariable=report_variables],
-        $listOfAccessResult=vector(variable_result)
+        $listOfAccessResult=vector(list_result, variable_result, list_result)
     ];
     event informationReport_evt(c, "resp_to_orig", variable_report);
 

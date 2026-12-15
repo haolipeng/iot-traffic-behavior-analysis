@@ -23,6 +23,8 @@ anchors:
     - plugins/mms/testing/tests/mms-read-journal.btest
     - plugins/mms/testing/tests/mms-read-journal-json-replay.zeek
     - plugins/mms/testing/Scripts/compare-mms.py
+    - plugins/mms/testing/tests/mms-pdu-json-coverage.zeek
+    - plugins/mms/testing/tests/mms-unconfirmed-var-access-no-invoke-id.zeek
     - plugins/mms/testing/tests/mms-pdu-json-read.zeek
     - plugins/mms/testing/tests/mms-read-var-access-invoke-id.zeek
     - plugins/mms/testing/Traces/read-journal-session.pcap
@@ -100,6 +102,12 @@ sequenceDiagram
 启用 `mms::log_pdu=T` 后，`weird.log` 中的 `pres_parse_error` 可以与同一报文的 MMS 记录同时出现。对于已确认的 MMS 上下文，表示层可以把外层边界完整的单条 Read 响应或 Write 请求交给 MMS 处理器复核。若数组或结构内的子项无法完整读取，处理器保留此前的完整子项，并从该容器结束处继续读取外层成员。重新解码和约束检查通过后，报文进入原有配对和日志流程。缺少完整顶层值时，这条路径不会补造结果。
 
 检查 `mms_pdu.log` 时，沿 `results[].data` 或 `write_items[].data` 查看 `truncated`。受损容器及其祖先均标记为 `true`。Read 响应顶层的 `truncated` 单独表示结果列表是否截断。在 `tests.mms-data-partial` 的两份样本中，内层值 7 和外层值 42 都保留，调用号 100 的响应能关联到请求。关闭 PDU 日志时不启用此恢复路径。
+
+## InformationReport 有读数却没有变量明细时
+
+显式变量列表按原始下标与结果一一对应。某个结果没有对应的变量，或该变量没有名称时，跳过这一项的变量明细，后面的结果仍按原下标匹配。命名列表继续按列表名和结果下标记录。
+
+在 `tests.mms-pdu-json-coverage` 的不支持访问方式样本中，启用逐 PDU 日志和报告明细后，`mms_pdu.log` 保留 `variable_access_unsupported_tag=2` 和布尔结果 `true`。该报告没有可定位的变量名或列表名，因此没有对应的变量明细。复查时同步检查 Zeek 运行日志，退出码为 0 时仍可能有脚本错误。
 
 ## 修改与验证
 

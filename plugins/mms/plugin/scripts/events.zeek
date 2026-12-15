@@ -657,22 +657,25 @@ event mms::mms_pdu(c: connection, is_orig: bool, pdu: MMSpdu) {
 # 将 InformationReport PDU 映射为 VariableReport / VariableListReport 等事件。
 # =====================================================================
 event informationReport_evt(c: connection, direction: string, pdu: InformationReport, pdu_seq: count) {
+    local access = pdu$variableAccessSpecification;
     local name: ObjectName;
-    for(i in pdu $ listOfAccessResult) {
-        if(pdu $ variableAccessSpecification ?$ listOfVariable) {
-            name = pdu $ variableAccessSpecification $ listOfVariable[i] $ variableSpecification $ name;
-            if(pdu $ listOfAccessResult[i] ?$ success) {
-                event VariableReport(c, direction, name, pdu $ listOfAccessResult[i] $ success, pdu_seq);
-            } else {
-                event VariableReportError(c, direction, name, pdu $ listOfAccessResult[i] $ failure, pdu_seq);
-            }
-        } else {
-            name = pdu $ variableAccessSpecification $ variableListName;
-            if(pdu $ listOfAccessResult[i] ?$ success) {
-                event VariableListReport(c, direction, name, i, pdu $ listOfAccessResult[i] $ success, pdu_seq);
-            } else {
-                event VariableListReportError(c, direction, name, i, pdu $ listOfAccessResult[i] $ failure, pdu_seq);
-            }
+    for (i, result in pdu$listOfAccessResult) {
+        if (access?$listOfVariable) {
+            # 不支持的访问方式可能只保留结果。按原下标匹配，跳过没有名称的项。
+            if (i !in access$listOfVariable ||
+                !access$listOfVariable[i]$variableSpecification?$name)
+                next;
+            name = access$listOfVariable[i]$variableSpecification$name;
+            if (result?$success)
+                event VariableReport(c, direction, name, result$success, pdu_seq);
+            else if (result?$failure)
+                event VariableReportError(c, direction, name, result$failure, pdu_seq);
+        } else if (access?$variableListName) {
+            name = access$variableListName;
+            if (result?$success)
+                event VariableListReport(c, direction, name, i, result$success, pdu_seq);
+            else if (result?$failure)
+                event VariableListReportError(c, direction, name, i, result$failure, pdu_seq);
         }
     }
 }

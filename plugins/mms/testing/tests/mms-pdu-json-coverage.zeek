@@ -53,7 +53,10 @@ event ready()
     expect(obtain[0], "actual/file_source_server_raw", "\"a007060528ca220201\"");
 
     local report = one(compared("report-unsupported-vas"), "unsupported report access");
+    local engine = document("report-unsupported-vas/engine")$text;
+    require(! (/expression error/ in engine), fmt("report dispatch failed: %s", engine));
     expect(report, "actual/variable_access_unsupported_tag", "2");
+    expect(report, "actual/results/0/data/value", "true");
     expect(report, "actual/variables", "<missing>");
     expect(report, "actual/variable_list_name", "<missing>");
 
@@ -77,6 +80,7 @@ mms-replay-data compare report-result-limit "$root/mms-expect-service-report-res
 mms-replay-data compare read-generalized-time "$root/mms-expect-service-read-generalized-time" read
 mms-replay-data compare read-real "$root/mms-expect-service-read-real" read
 mms-replay-data compare obtain-source-server "$root/mms-expect-service-obtain-source-server" obtain_file
+mms-replay-data text report-unsupported-vas/engine "$root/mms-expect-service-report-unsupported-vas/zeek/engine.log"
 mms-replay-data compare report-unsupported-vas "$root/mms-expect-service-report-unsupported-vas" information_report
 mms-replay-data compare upload-cli "$root/mms-expect-service-upload-segment" --all-services
 # @TEST-END-FILE
