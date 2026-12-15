@@ -35,12 +35,37 @@ if [[ ! -v ZEEK_PLUGIN_PATH ]]; then
     plugin_path=$("$zeek_config" --plugin_dir)
 fi
 
+# Zeek recursively searches each root. Prepending a build alone still discovers
+# the installed copy and emits "ignoring dynamic plugin" warnings.
+paths=("$mms_build")
 pres_build=$mms_dir/../pres/build
 if [[ -r "$pres_build/__zeek_plugin__" &&
       ( -r "$pres_build/scripts/__preload__.zeek" || -r "$pres_build/scripts/__load__.zeek" ) ]] &&
     compgen -G "$pres_build/lib/OSS-PRES.*" >/dev/null; then
-    plugin_path=$pres_build${plugin_path:+:$plugin_path}
+    paths+=("$pres_build")
 fi
 
-export ZEEK_PLUGIN_PATH=$mms_build${plugin_path:+:$plugin_path}
+IFS=: read -ra roots <<<"$plugin_path"
+for root in "${roots[@]}"; do
+    [[ -n "$root" ]] || continue
+    if [[ ! -d "$root" ]]; then
+        paths+=("$root")
+        continue
+    fi
+    while IFS= read -r -d '' marker; do
+        name=$(<"$marker")
+        [[ $name != OSS::MMS ]] || continue
+        if [[ $name == OSS::PRES && ${paths[1]-} == "$pres_build" ]]; then
+            continue
+        fi
+        paths+=("${marker%/*}")
+    done < <(find -L "$root" -name __zeek_plugin__ -type f -print0)
+done
+
+export ZEEK_PLUGIN_PATH=$(IFS=:; echo "${paths[*]}")
+if [[ ${1-} == --print-plugin-path ]]; then
+    printf '%s\n' "$ZEEK_PLUGIN_PATH"
+    exit
+fi
+export MMS_DEVELOPMENT=1
 exec "$zeek" "$@"

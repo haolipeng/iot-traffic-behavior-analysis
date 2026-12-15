@@ -1,0 +1,18 @@
+# @TEST-DOC: Both direct BTest invocations and the launcher must use checkout scripts with local.
+# @TEST-EXEC: mkdir direct wrapped
+# @TEST-EXEC: cd direct && zeek -C -r "$TRACES/read-journal-session.pcap" local "$PACKAGE" misc/loaded-scripts
+# @TEST-EXEC: cd wrapped && env -u MMS_DEVELOPMENT -u ZEEK_PLUGIN_PATH run-mms-zeek zeek -C -r "$TRACES/read-journal-session.pcap" local "$PACKAGE" misc/loaded-scripts mms::log_pdu=T
+# @TEST-EXEC: test ! -s direct/mms_pdu.log && test -s direct/mms.log && test -s wrapped/mms_pdu.log
+# @TEST-EXEC: python3 check.py "$PACKAGE" direct wrapped
+
+# @TEST-START-FILE check.py
+import sys
+from pathlib import Path
+
+scripts = Path(sys.argv[1]).resolve()
+for directory in sys.argv[2:]:
+    loaded = [Path(line.strip()) for line in (Path(directory) / "loaded_scripts.log").read_text().splitlines()]
+    assert [p.resolve() for p in loaded if p.name == "pdu_log.zeek"] == [scripts / "pdu_log.zeek"]
+    assert scripts.parent / "build/scripts/events.zeek" in loaded
+    assert not any("/site/packages/mms/" in str(p) for p in loaded)
+# @TEST-END-FILE

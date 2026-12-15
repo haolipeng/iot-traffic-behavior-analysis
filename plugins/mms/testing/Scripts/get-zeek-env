@@ -13,7 +13,7 @@ if [ -n "${zeek_dist}" ]; then
     if [ "$1" = "zeekpath" ]; then
         "${zeek_dist}/build/zeek-path-dev"
     elif [ "$1" = "zeek_plugin_path" ]; then
-        (cd "${base}/../.." && pwd)
+        ZEEK_PLUGIN_PATH= "${base}/run-mms-zeek" "${zeek_dist}/build/src/zeek" --print-plugin-path
     elif [ "$1" = "path" ]; then
         echo "${zeek_dist}/build/src:${zeek_dist}/aux/btest:${base}/:${zeek_dist}/aux/zeek-cut:$PATH"
     else
@@ -30,9 +30,11 @@ else
     if [ "$1" = "zeekpath" ]; then
         zeek-config --zeekpath
     elif [ "$1" = "zeek_plugin_path" ]; then
-        # 合并本地 build 目录、系统插件目录和 zkg 用户插件目录。
-        # 这样本地构建和通过 zkg 安装的插件布局都能被 btest 找到。
-        echo "$(cd "${base}/../.." && pwd)/build:$(zeek-config --plugin_dir):$(zkg --user config plugin_dir)"
+        plugins=$(zeek-config --plugin_dir)
+        if command -v zkg >/dev/null 2>&1; then
+            plugins="$plugins:$(zkg --user config plugin_dir)"
+        fi
+        ZEEK_PLUGIN_PATH="$plugins" "${base}/run-mms-zeek" zeek --print-plugin-path
     elif [ "$1" = "path" ]; then
         # 把 testing/Scripts 放进 PATH，方便 btest 直接调用仓库内的测试辅助脚本。
         echo "${base}:${PATH}"
