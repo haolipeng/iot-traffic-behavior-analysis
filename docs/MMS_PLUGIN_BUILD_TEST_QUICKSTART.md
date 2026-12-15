@@ -34,7 +34,7 @@ zeek-config --site_dir
 zkg list
 ```
 
-准备 Python 3.10 或更高版本、Git、GNU tar、cp、支持 `-ffile-prefix-map` 的 C/C++ 编译器、CMake、Make、pgrep、strace，以及同一前缀的 zeek-config、bifcl 和 Zeek 开发文件。保证当前用户有权跟踪自己启动的 Zeek 进程。系统模式使用该前缀默认的脚本、插件和 Spicy 搜索路径。站点需有常规文件 `local.zeek`，并启用 `misc/loaded-scripts`。插件、site 和备份目录应在同一文件系统上。以下命令从仓库根目录执行。
+准备 Python 3.10 或更高版本、Git、GNU tar、cp、支持 `-ffile-prefix-map` 的 C/C++ 编译器、CMake、Make、pgrep、strace，以及同一前缀的 zeek-config、bifcl 和 Zeek 开发文件。保证当前用户有权跟踪自己启动的 Zeek 进程。系统模式使用该前缀默认的脚本、插件和 Spicy 搜索路径。站点需有常规文件 `local.zeek`，并启用 `misc/loaded-scripts`。插件、site 和备份目录应在同一文件系统上。安装和恢复需要系统 C 库、内核和文件系统支持 `renameat2(RENAME_NOREPLACE)`，工具在移动原件前先在暂存目录试运行。以下命令从仓库根目录执行。
 
 ## 3. 统一安装、验证与恢复
 
@@ -42,7 +42,7 @@ zkg list
 
 ```bash
 revision=$(git rev-parse HEAD)
-python3 -B plugins/mms/install/test_transaction.py -v
+(cd plugins/mms/install && python3 -B -m unittest -v)
 plugins/install-plugins.sh --prefix "$prefix" --revision "$revision" --dry-run
 plugins/install-plugins.sh --prefix "$prefix" --revision "$revision" --apply
 plugins/verify-plugins.sh --prefix "$prefix"
@@ -75,13 +75,36 @@ plugins/rollback-plugins.sh --prefix "$prefix" --backup "$backup" --apply
 
 回滚默认仅校验。备份损坏或当前安装与安装后清单不一致时工具会拒绝覆盖。检查本地编辑和版本选择。连续安装了多个版本时，按时间从新到旧逐次回滚，每次先校验。正式回滚也会先备份当前状态并检查进程。恢复旧版本后，按 `before.json` 和旧版本的日志契约复核，旧版可能没有逐 PDU 日志。
 
-切换或内置验收失败时，工具按相反顺序恢复原件。检查 `failure.log`、`smoke/*/engine.log`，并比较 `restored.json` 与 `before.json`。遇到断电、强制终止或恢复失败，先保留 `pending-*/original` 和 `backup/`，逐项核对清单。确认无采集进程后用备份完整恢复受影响的目录及站点文件，恢复权限、所有者和链接。旧版遗留文件不能混入新目录。
+切换或验收失败后，先看 `failure.log` 和 `smoke/*/engine.log`，再按恢复结果处理。
+
+- 工具按相反顺序恢复未被改动的组件。只有恢复清单与 `before.json` 一致且无冲突时，才会写出 `restored.json`。
+- 如果其他进程修改、删除或重新创建了某个目标，工具保留并发改动，继续恢复其他组件，并以失败状态退出。按 `conflicts.json` 定位组件，参考 `recovery.json` 核对现场。备份在 `backup/`，移出的文件保留在 `pending-*/`，原件位于其中的 `original/`。
+- 冲突、断电或强制终止可能留下不同版本的组件。暂缓启动 Zeek，保留现场和备份，确认无采集进程后逐项核对清单。先保存并发编辑，再成套恢复插件、站点文件、权限和链接，人工合并配置后复核加载与日志。
 
 ### 批量系统回放
 
-`plugins/verify-plugins.sh --prefix "$prefix" --replays "$batch" --jobs 4` 读取证据批次的 `schedule.txt` 和 `more.txt`。两份清单每行依次填写用例名、抓包 SHA-256、报告模式（`default`、`off`、`summary` 或 `detail`）和端口（默认填 `-`）。输入位于 `cases/<用例名>/input.pcap` 和 `extra/<用例名>/input.pcap`。使用全新目录，已有同名 `zeek/` 时会拒绝重用。只用可信输入和清单。加到安装命令的 `--apply` 后，批量回放也受自动恢复保护。
+不带 `--replays` 时，`verify-plugins.sh` 只做系统冒烟检查。带该参数时，工具按 `plugins/mms/install/replays.tsv` 核验 140 个主用例和 25 个补充用例。两份清单的每行依次填写用例名、抓包 SHA-256、报告模式和端口。每例需要 `input.pcap` 及同包生成的 `suricata/{input.sha256,engine.exit,environment.txt,eve.json}`。工具核对 `environment.txt` 第 1 行的 Suricata 提交（`f962817`）和第 4 行的 suricata-verify 提交（`434af7c8`），读取已有 EVE，重新运行系统 Zeek。以下命令从已解压的验收包准备一个可写目录，保留原始证据。
 
-工具清除开发环境变量，用系统 Zeek 逐例生成 `zeek/`，核对抓包哈希、实际打开的库、加载脚本、通用事件和逐 PDU JSON，检查引擎及 Reporter 错误。另用同包生成的 Suricata `suricata/eve.json`、`input.sha256`、`engine.exit` 做双端比对。运行 `python3 plugins/mms/testing/Scripts/compare-mms.py "$case_dir" --all-services` 检查具名服务，完整批次按证据包内的复核步骤检查无服务名 PDU、例外记录和覆盖率。
+```bash
+evidence=/path/to/unpacked-evidence
+batch=$(mktemp -d)
+cp "$evidence"/{schedule.txt,more.txt} "$batch/"
+for group in cases extra; do
+  for src in "$evidence/$group"/mms-*; do
+    dst="$batch/$group/$(basename "$src")"
+    mkdir -p "$dst"
+    cp "$src/input.pcap" "$dst/"
+    cp -R "$src/suricata" "$dst/"
+  done
+done
+plugins/verify-plugins.sh --prefix "$prefix" --replays "$batch" --jobs 4
+```
+
+只使用可信输入。清单缺项、重复或被替换，抓包或 EVE 不符，引擎失败，或者已有 `zeek/` 输出时，预检失败。正式安装也可在 `--apply` 后加 `--replays "$batch"`，预检先于构建和切换，切换后的双端比对失败会触发自动恢复。每次使用新目录。
+
+工具检查实际加载路径、引擎诊断、通用事件和逐 PDU JSON。每例的 `zeek/comparison.jsonl` 记录逐条比对结果，当次 `Evidence` 目录的 `acceptance.json` 汇总整批计数。预期配对 1,042 条，其中 986 条业务字段一致，56 条有 GetNameList 扩展。覆盖 360 条无服务名记录、87 个具名服务方向和 74 项字段。仅允许 `mms-report-mode-off` 第 3 条报告元数据和 `mms-btest-missing-segment` 第 4 条调用号 5、缺段 944 字节的响应单侧出现。
+
+基线固定输入、模式、端口及两端逐例投影。EVE 摘要包含 MMS 对象、端点、包号和时间，Zeek 摘要包含除动态 `uid` 外的整条 PDU。按连接核对方向、顺序、调用关联、嵌套内容、数组和类型，扩展值及例外也要与基线相符。旧业务日志也按例核验，保留文件名、列定义、记录顺序和字段值，仅归一化连接标识及日志打开、关闭时间。更新基线前需独立审查差异。
 
 ### 开发模式
 

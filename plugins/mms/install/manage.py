@@ -1,6 +1,7 @@
 """Selective installation of the native PRES/MMS pair and the MMS site policy."""
 import argparse
 import fcntl
+import json
 import os
 import shlex
 import shutil
@@ -12,6 +13,7 @@ import traceback
 from datetime import datetime
 from pathlib import Path
 
+from acceptance import Batch
 from transaction import copy, manifest, policy, quiet, replace, rollback_source, write_json
 from verify import Layout, MMS, Zeek, require
 
@@ -108,9 +110,9 @@ def install(zeek, args, work):
             zeek.smoke(zeek.system, work / "smoke")
             inventory(zeek, work / "installed")
             if args.replays:
-                zeek.replay(args.replays.resolve(), args.jobs)
+                args.replays.run(zeek, args.jobs, work)
 
-        replace(targets, source, work, check, preflight=quiet)
+        replace(targets, source, work, check, preflight=quiet, expected_before=initial)
 
 
 def rollback(zeek, args, work, backups):
@@ -123,7 +125,8 @@ def rollback(zeek, args, work, backups):
         print("Backup and current installation verified. Use --apply to restore.")
         return
     (work / "source").write_text(str(backup) + "\n")
-    replace(targets, source, work, lambda: inventory(zeek, work / "restored"), preflight=quiet)
+    replace(targets, source, work, lambda: inventory(zeek, work / "restored"), preflight=quiet,
+            expected_before=json.loads((backup / "after.json").read_text()))
 
 
 def interrupted(signum, frame):
@@ -144,7 +147,7 @@ def main(action):
         parser.add_argument("--backup", type=Path, required=True)
     else:
         parser.add_argument("--jobs", type=int, default=4)
-        parser.add_argument("--replays", type=Path, help="run both system replay schedules after smoke tests")
+        parser.add_argument("--replays", type=Path, help="validate 140 + 25 pinned captures and compare system Zeek with Suricata EVE")
     if action == "install":
         parser.add_argument("--revision", default="HEAD", help="Git commit to build, ignoring working-tree edits")
     args = parser.parse_args()
@@ -165,6 +168,9 @@ def main(action):
     work = Path(tempfile.mkdtemp(prefix=f"{action}-{stamp}-", dir=backups if modifying else None))
     print(f"Evidence: {work}", flush=True)
     try:
+        if action != "rollback" and args.replays:
+            # Reject an incomplete batch before building or moving a live component.
+            args.replays = Batch(args.replays.resolve())
         if action == "install":
             install(zeek, args, work)
         elif action == "rollback":
@@ -172,7 +178,7 @@ def main(action):
         else:
             zeek.smoke(zeek.system, work / "smoke")
             if args.replays:
-                zeek.replay(args.replays.resolve(), args.jobs)
+                args.replays.run(zeek, args.jobs, work)
     except BaseException:
         (work / "failure.log").write_text(traceback.format_exc())
         raise

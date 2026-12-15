@@ -6,7 +6,6 @@ import re
 import shlex
 import shutil
 import subprocess
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -157,31 +156,3 @@ class Zeek:
                     and (len(rows[-1]["results"]) == 4 if mode == "detail" else "results" not in rows[-1]),
                     f"Unexpected PDU projection: {pdu}")
         print(f"Passed legacy, summary and detail smoke tests: {root}", flush=True)
-
-    def replay(self, root, jobs):
-        revision = self.revision(self.system)
-
-        def one(item):
-            directory, digest, mode, port = item
-            pcap, out = directory / "input.pcap", directory / "zeek"
-            require(sha(pcap) == digest, f"Input mismatch: {pcap}")
-            self.run(self.system, out, pcap, mode, observe=True, port=port, revision=revision)
-            require((out / "input.sha256").read_text().split()[0] == digest, f"Input changed: {pcap}")
-            events = list(map(json.loads, (out / "mms-pdus.jsonl").read_text().splitlines()))
-            rows = list(map(json.loads, (out / "mms_pdu.log").read_text().splitlines()))
-            require(len(events) == len(rows) > 0, f"Missing PDUs in {out}")
-            for event, row in zip(events, rows):
-                require(all(event.get(k, "-") == row.get(k, "-") for k in ("uid", "pdu_type", "service", "invoke_id"))
-                        and event["is_orig"] == (row["direction"] == "orig_to_resp"),
-                        f"PDU event mismatch: {out}, event {event['seq']}")
-
-        cases = []
-        for group, schedule in (("cases", "schedule.txt"), ("extra", "more.txt")):
-            for line in (root / schedule).read_text().splitlines():
-                name, digest, mode, port = line.split()
-                require(re.fullmatch(r"mms-[\w.-]+", name) and mode in MODES, f"Invalid schedule: {line}")
-                cases.append((root / group / name, digest, mode, port))
-        require(cases and len({d for d, *_ in cases}) == len(cases), "Empty or duplicate replay list")
-        with ThreadPoolExecutor(jobs) as pool:
-            list(pool.map(one, cases))
-        print(f"Passed {len(cases)} system Zeek replays: {root}")

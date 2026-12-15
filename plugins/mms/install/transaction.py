@@ -1,4 +1,5 @@
 """Replace complete plugin trees. Backups and pending moves stay outside Zeek's search path."""
+import ctypes
 import json
 import os
 import shutil
@@ -93,49 +94,112 @@ def quiet():
     require(result.returncode == 1, f"Cannot confirm idle Zeek, switch deferred: {result.stdout}{result.stderr}")
 
 
-def replace(targets, source, work, check, *, preflight=None):
-    """Prepare everything first. Move the originals back on any partial failure."""
+def move_new(source, destination):
+    # Linux renameat2(RENAME_NOREPLACE) also protects directories and symlinks.
+    # A check-then-rename would clobber a file created between those operations.
+    at_fdcwd, noreplace = -100, 1
+    rename = getattr(ctypes.CDLL(None, use_errno=True), "renameat2", None)
+    require(rename is not None, "Linux renameat2 is required for safe installation")
+    rename.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
+    if rename(at_fdcwd, os.fsencode(source), at_fdcwd, os.fsencode(destination), noreplace):
+        err = ctypes.get_errno()
+        raise OSError(err, os.strerror(err), str(destination))
+
+
+def component(entries, name):
+    return {k: v for k, v in entries.items() if k == name or k.startswith(name + "/")}
+
+
+def recover(targets, moved, before, pending, work):
+    """Undo only our own writes. Keep both versions when a concurrent writer wins."""
+    conflicts = {}
+    old = pending / "original"
+    for name in reversed(moved):
+        target = targets[name]
+        expected = moved[name]
+        try:
+            if manifest({name: target}) != expected:
+                conflicts[name] = "changed during validation"
+                continue
+            if expected[name] is not None:
+                # Detach and recheck to catch edits between inspection and rename.
+                target.rename(pending / name)
+                if manifest({name: pending / name}) != expected:
+                    move_new(pending / name, target)
+                    conflicts[name] = "changed during rollback"
+                    continue
+            if os.path.lexists(old / name):
+                move_new(old / name, target)
+        except (OSError, RuntimeError) as error:
+            conflicts[name] = str(error)
+
+    restored = {}
+    for name, target in targets.items():
+        try:
+            current = manifest({name: target})
+            restored.update(current)
+            if current != component(before, name):
+                conflicts.setdefault(name, "differs from the pre-installation manifest")
+            if name in moved and moved[name][name] is not None and os.path.lexists(pending / name):
+                # A writer can still hold an open descriptor after the detach.
+                if manifest({name: pending / name}) != moved[name]:
+                    conflicts.setdefault(name, "detached file changed during rollback")
+        except (OSError, RuntimeError) as error:
+            conflicts[name] = str(error)
+    if conflicts:
+        write_json(work / "conflicts.json", conflicts)
+        write_json(work / "recovery.json", restored)
+        raise RuntimeError(f"Rollback conflict: {', '.join(conflicts)}. "
+                           f"Check {work}/conflicts.json, {work}/backup and {pending}")
+    write_json(work / "restored.json", restored)
+    shutil.rmtree(pending)
+    print(f"Restored and verified the original files: {work}", flush=True)
+
+
+def replace(targets, source, work, check, *, preflight=None, expected_before=None):
+    """Stage all components, then switch with conflict-aware recovery."""
     work.mkdir(exist_ok=True)
     before = save(targets, work)
+    if expected_before is not None:
+        require(before == expected_before, "Target changed before backup")
     desired = manifest(source)
     pending = Path(tempfile.mkdtemp(dir=work, prefix="pending-"))
     old = pending / "original"
-    old.mkdir()
+    # Check libc, kernel and filesystem support before moving any live file.
+    (pending / "probe").mkdir()
+    move_new(pending / "probe", old)
     for name, target in targets.items():
         require(target.parent.stat().st_dev == pending.stat().st_dev,
                 f"Different filesystem for {target} and {pending}")
         copy(source[name], pending / name)
     require(manifest(under(pending, targets)) == desired, "Staged copy mismatch")
-    require(manifest(targets) == before, "Target changed during backup")
     if preflight:
         preflight()
 
-    moved = []
+    require(manifest(targets) == before, "Target changed before switch")
+    moved = {}
     try:
         with defer_signals():
             for name, target in targets.items():
-                if os.path.lexists(target):
+                if before[name] is not None:
                     target.rename(old / name)
-                moved.append(name)
-                if os.path.lexists(pending / name):
-                    (pending / name).rename(target)
+                moved[name] = {name: None}
+                require(manifest({name: old / name}) == component(before, name),
+                        f"{name} changed before switch")
+                if desired[name] is not None:
+                    move_new(pending / name, target)
+                    moved[name] = component(desired, name)
         check()
         after = manifest(targets)
         require(after == desired, "Installed files differ from stage")
+        require(manifest(under(old, targets)) == before, "Originals changed during validation")
         write_json(work / "after.json", after)
-    except BaseException:
+    except BaseException as cause:
         with defer_signals():
-            for name in reversed(moved):
-                target = targets[name]
-                if os.path.lexists(target):
-                    target.rename(pending / name)
-                if os.path.lexists(old / name):
-                    (old / name).rename(target)
-            restored = manifest(targets)
-            write_json(work / "restored.json", restored)
-            require(restored == before, f"Recovery incomplete. Check {pending} and {work}/backup")
-            shutil.rmtree(pending)
-            print(f"Restored and verified the original files: {work}", flush=True)
+            try:
+                recover(targets, moved, before, pending, work)
+            except RuntimeError as error:
+                raise error from cause
         raise
     shutil.rmtree(pending)
 

@@ -13,6 +13,9 @@ anchors:
     - plugins/mms/install/manage.py
     - plugins/mms/install/transaction.py
     - plugins/mms/install/verify.py
+    - plugins/mms/install/acceptance.py
+    - plugins/mms/install/replays.tsv
+    - plugins/mms/testing/Scripts/compare-mms.py
     - plugins/mms/testing/Scripts/get-zeek-env
     - plugins/mms/testing/Makefile
     - plugins/mms/testing/Scripts/run-replay-suite
@@ -46,9 +49,9 @@ Debian trixie 多阶段镜像先编译仓内 Zeek，再构建 Spicy 插件 TPKT�
 
 ### 系统 Zeek 的 MMS 入口
 
-目标机使用 Zeek 9.0.1。在已有 ISO 依赖和站点策略的主机上，`install-plugins.sh` 从同一 Git 提交构建 PRES、MMS，先在副本中安装、回滚和重装。默认只演练。显式指定 `--apply` 后，工具在独占锁内保存旧目录和站点配置，发现运行中的 Zeek 会暂缓切换。切换后自动回放样本，检查真实加载路径、旧业务日志和报告摘要、明细。切换或内置验收出错时，工具恢复原件并对照升级前的清单。检查当次输出目录中的失败日志和恢复清单。需要撤回已成功的安装时，使用 `rollback-plugins.sh --backup <版本目录>` 校验备份与当前状态，再加 `--apply` 恢复。
+目标机使用 Zeek 9.0.1。在已有 ISO 依赖和站点策略的主机上，`install-plugins.sh` 从同一 Git 提交构建 PRES、MMS，先在副本中安装、回滚和重装。默认只演练。显式指定 `--apply` 后，工具在独占锁内保存旧目录和站点配置，发现运行中的 Zeek 会暂缓切换。切换后自动回放样本，检查真实加载路径、旧业务日志和报告摘要、明细。切换或验收失败时，工具按组件核对现场，保留并发修改并恢复其余组件。无冲突且清单与安装前一致才会生成 `restored.json`。出现 `conflicts.json` 时可能存在版本混用，暂缓启动 Zeek，按 `recovery.json`、`backup/` 和 `pending-*/` 核对现场并处理冲突。需要撤回已成功的安装时，使用 `rollback-plugins.sh --backup <版本目录>` 校验备份与当前状态，再加 `--apply` 恢复。
 
-系统安装保留站点原有的 `@load packages`。`local` 另行加载 MMS 业务脚本，`zeek -C -r input.pcap local` 默认写旧业务日志。加 `mms::log_pdu=T` 开启逐 PDU JSON，再加 `mms::log_pdu_information_report_values=T` 保留完整报告结果。`verify-plugins.sh` 清除开发环境变量后从独立目录验证系统加载，`--replays` 可指定两批同包回放的清单目录。系统工具不修改容器入口和 zkg 的包清单。
+系统安装保留站点原有的 `@load packages`。`local` 另行加载 MMS 业务脚本，`zeek -C -r input.pcap local` 默认写旧业务日志。加 `mms::log_pdu=T` 开启逐 PDU JSON，再加 `mms::log_pdu_information_report_values=T` 保留完整报告结果。`verify-plugins.sh` 清除开发环境变量后从独立目录验证系统加载。默认只做冒烟检查。指定 `--replays` 后，工具先按 `replays.tsv` 核验 140 个主用例和 25 个补充用例的清单、抓包、Suricata 与 suricata-verify 版本及 EVE，再运行系统 Zeek。按连接逐条比对，包含无服务名记录、调用关联和两项固定例外，并核对旧业务日志。每例查看 `zeek/comparison.jsonl`，整批查看 `acceptance.json`。`install-plugins.sh --apply --replays` 在切换前完成输入预检，双端验收失败触发同一恢复流程。系统工具不修改容器入口和 zkg 的包清单。
 
 <a id="mms-tests"></a>
 
