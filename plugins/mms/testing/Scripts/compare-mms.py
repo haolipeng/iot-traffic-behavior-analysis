@@ -86,6 +86,13 @@ def reject_constant(token):
     raise ValueError(f"invalid JSON constant {token}")
 
 
+def unique_members(pairs):
+    row = dict(pairs)
+    if len(row) != len(pairs):
+        raise ValueError("duplicate JSON key")
+    return row
+
+
 def json_pdu_rows(path, *, reject_tsv=False):
     with path.open("rb") as stream:
         for number, line in enumerate(stream, 1):
@@ -93,7 +100,7 @@ def json_pdu_rows(path, *, reject_tsv=False):
             if reject_tsv and (line.startswith(b"#separator") or line.startswith(b"seq\tts\tuid\t")):
                 raise ValueError(f"{location}: {MIGRATION}")
             try:
-                row = json.loads(line.decode("utf-8"), parse_constant=reject_constant)
+                row = json.loads(line.decode("utf-8"), parse_constant=reject_constant, object_pairs_hook=unique_members)
             except ValueError as error:
                 raise ValueError(f"{location}: invalid JSON: {error}") from error
             if not isinstance(row, dict):
@@ -163,7 +170,7 @@ def verify_call(logged, location, requests):
         raise ValueError(f"{location}: request_service disagrees with request_pdu_seq {request_seq}")
 
 
-def zeek_pdus(directory, services):
+def zeek_pdus(directory, services, *, include_unnamed=False):
     groups = defaultdict(list)
     connections = defaultdict(set)
     sequences = defaultdict(int)
@@ -193,7 +200,7 @@ def zeek_pdus(directory, services):
         verify_call(logged, log_location, requests)
         if kind == "confirmed_request":
             requests[uid, pdu_seq] = logged
-        if selected(service, services):
+        if include_unnamed or selected(service, services):
             src, dst = (orig, resp) if direction == "orig_to_resp" else (resp, orig)
             groups[src, dst, service, kind, invoke].append((log_number, logged))
     if extra := next(pdu_log, None):
