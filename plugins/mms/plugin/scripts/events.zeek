@@ -83,6 +83,9 @@ export {
         call_status: string &optional;
         request_service: string &optional;
         request_pdu_seq: count &optional;
+        # 投影事件可能延后执行，保留配对时两端报文各自的时间。
+        pdu_ts: time &optional;
+        request_ts: time &optional;
         confirmed_error: ServiceError &optional;
         initiate_request: Initiate_RequestPDU &optional;
         initiate_response: Initiate_ResponsePDU &optional;

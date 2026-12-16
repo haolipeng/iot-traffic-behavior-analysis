@@ -330,7 +330,7 @@ function errorClass_to_string(err: ServiceError): string {
     if(cls?$vmd_state) {
         str = cat(cls$vmd_state);
     } else if (cls?$application_reference) {
-        str = cat(cls$access);
+        str = cat(cls$application_reference);
     } else if (cls?$definition) {
         str = cat(cls$definition);
     } else if (cls?$resource) {

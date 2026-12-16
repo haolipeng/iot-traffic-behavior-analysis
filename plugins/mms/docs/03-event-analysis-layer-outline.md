@@ -28,6 +28,18 @@ PRES 根据表示层上下文交付 MMS 载荷。ACSE 也可转交会话建立�
 - 响应查找反方向的同号请求，并校验服务。错服务响应保留待配对请求。独立 ConfirmedError 从可信请求取得服务。同向同号请求重叠时，服务相符的响应或独立错误各终结一次，关联状态保持 `ambiguous`，直到该组待完成调用耗尽。
 - 匹配状态和可信请求上下文在终结前保存。Read 响应优先用自己的变量说明，缺少说明时用已匹配请求。Write 响应从匹配请求取得对象和值。连接结束后清理剩余调用。
 
+## 目录查询、删除和获取的最终结果
+
+FileDirectory、FileDelete 和 ObtainFile 的路径来自请求，结果要等对端回应。开启文件日志时，每个完整请求只产生一行。公开的请求事件仍供订阅，完整 PDU 分发这些事件时不提前写日志。
+
+[配对层](../plugin/scripts/pairing.zeek)在已有的 `PendingCall` 中保存请求时间、连接内序号和服务内容。匹配时先保存两端的报文时间和请求上下文，再释放调用号。即使排队期间调用号已复用，[文件服务](../scripts/file_service.zeek)也能从 `project_confirmed_pdu` 中取得原路径和终结报文。
+
+- FileDirectory 的响应可以返回空目录。FileDelete 和 ObtainFile 的布尔确认必须为真。匹配的 ConfirmedError 保留原始诊断，并按文件错误类型记录失败。
+- 同方向同号首次重叠时，配对层用内部事件 `unresolved_file_request` 通知涉及的文件请求。此后只通知新加入的文件请求。歧义响应仍消耗计数，不再写文件明细。
+- 连接移除前，配对层对尚未完成且无歧义的文件请求发出同一通知，再清空缓存。长连接中未得到回应的请求要等到此时才可见，日志保留请求时间。
+
+[文件结果回归测试](../testing/tests/mms-file-results.zeek)覆盖双向同号、乱序、复用、歧义、错误及连接清理。缺少目标路径的 ObtainFile 只有可恢复的请求外层信息，[不完整请求用例](../testing/tests/mms-obtain-file-incomplete.btest)验证其即使配对也不产生文件操作。
+
 ## 文件句柄的归属与释放
 
 [文件服务](../scripts/file_service.zeek)按 PDU 顺序处理配对层投递的 `project_confirmed_pdu`，直接加载[句柄管理模块](../scripts/file_handles.zeek)。每条连接用 `[请求方向, frsmID]` 保存文件路径。两端都获得句柄 42 时，各自的读取和关闭只访问本端的记录。

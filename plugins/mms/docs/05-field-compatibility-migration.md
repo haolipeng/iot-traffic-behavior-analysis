@@ -26,11 +26,29 @@ V1 保留旧字段 `id`、`success`、`diag`。新消费者优先读取规范字
 
 回放命令、归档结构和比对退出码见 [回放工具说明](../testing/Scripts/README)。当前验收的服务和方向见 [样本清单](../testing/Files/mms-service-json-directions.tsv) 和 [覆盖用例](../testing/tests/mms-service-json-directions.zeek)。
 
+## 文件操作的结果与时间
+
+在 `mms::log_file_service=T` 时，`mms_file_service.log` 对每个完整的 FileDirectory、FileDelete 和 ObtainFile 请求写一条结果。字段名、类型与顺序保持不变。开关 `mms::log_pdu` 只影响此日志是否附带末列 `pdu_seq`。下表的报文决定 `ts`、`direction` 和启用时的 `pdu_seq`。
+
+| 观测情况 | 报文 | `result` | `success` | `parse_status` | `parse_error` |
+| --- | --- | --- | --- | --- | --- |
+| 匹配且响应有效 | 响应 | `success` | T | `ok` | `none` |
+| 匹配 ConfirmedError | 错误 | `failure` | F | `ok` | `none` |
+| 缺响应、同号重叠或无效确认 | 请求 | `unknown` | F | `partial` | `request_response_unmatched` |
+
+未收到响应时等到连接结束才写入，因此长连接的请求时间可能早于当前日志文件的开始时间。孤立响应不产生文件操作，错服务响应不消耗原请求。统计时按 `result` 区分失败和未知。通用 `mms_error.log` 仍可记录同一个 ConfirmedError，按文件操作计数时只使用文件明细。
+
+- `file_directory` 的 `file_path` 优先取 `fileSpecification`，缺少时取 `continueAfter`，两者都缺少时保留空路径。
+- `file_delete` 记录待删除路径。`obtain_file` 同时记录 `source_file_path`、`destination_file_path` 和组合路径 `源路径 -> 目标路径`。两种操作默认保留高风险标记。缺少目标路径的 ObtainFile 仍保留解析异常，不生成文件操作。
+- 文件类错误保留 `diag`。例如文件不存在记为 `file_non_existent`，解码枚举 `file_acces_denied` 规范化为 `file_access_denied`，文件类的“其他”记为 `file_other`。无法识别的错误记为 `unknown_error`。完整映射见[文件服务](../scripts/file_service.zeek)的 `file_error_codes`。
+
 ## 服务事件订阅与主动注入
 
 `mms::readRequest`、`mms::readResponse` 等有兼容声明的服务事件支持原有的四参数订阅和带 `pdu_seq` 的五参数订阅。两个订阅版本在开启和关闭 `mms::log_pdu` 时都能收到从 PDU 分发的响应。
 
-直接触发服务事件会通知订阅者，并执行该事件支持的直接日志投影。脚本需要请求登记、响应匹配、独立错误归属或文件句柄跟踪时，应在 `mms` 模块中投递完整 PDU。下面示例由连接发起端发送请求，由对端发送响应。反向调用交换两个 `is_orig` 值。
+直接触发服务事件会通知订阅者，并执行该事件支持的直接日志投影。单独注入 `fileDirectoryRequest`、`fileDeleteRequest` 或 `obtainFileRequest` 时，省略序号或使用默认值 0 即可立即记录 `unknown`。连接内已分配的正序号用于完整 PDU 的事件分发。
+
+脚本需要请求登记、响应匹配、独立错误归属或文件句柄跟踪时，应在 `mms` 模块中投递完整 PDU。下面示例由连接发起端发送请求，由对端发送响应。反向调用交换两个 `is_orig` 值。
 
 ```zeek
 module mms;

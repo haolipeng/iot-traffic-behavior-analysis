@@ -4,6 +4,7 @@ type PendingCall: record {
     service: string;
     choice: ConfirmedServiceRequest;
     pdu_seq: count;
+    ts: time;
     outstanding: count &default=1;
     overlapping_services: table[string] of count &optional;
 };
@@ -16,6 +17,19 @@ global project_confirmed_pdu: event(c: connection, direction: string, pdu: MMSpd
                                     pdu_seq: count, metadata: ServiceMetadata,
                                     choice: ConfirmedServiceRequest);
 
+# 只通知需要等待终结报文的文件操作。缺目标路径的 ObtainFile 没有请求体。
+global unresolved_file_request: event(c: connection, direction: string, invokeID: int,
+                                      choice: ConfirmedServiceRequest, pdu_seq: count, ts: time);
+
+function needs_file_result(choice: ConfirmedServiceRequest): bool {
+    return choice?$fileDirectory || choice?$fileDelete || choice?$obtainFile;
+}
+
+function notify_unresolved_file(c: connection, direction: string, invokeID: int, call: PendingCall) {
+    if (needs_file_result(call$choice))
+        event unresolved_file_request(c, direction, invokeID, call$choice, call$pdu_seq, call$ts);
+}
+
 const read_result_limit: count = 256;
 const file_pdu_services: set[string] = {
     "file_open", "file_read", "file_close", "file_directory",
@@ -25,28 +39,32 @@ const file_pdu_services: set[string] = {
 # 缓存按连接、请求方向和 invokeID 隔离。重叠使用同号时，相关
 # 终结报文都不能信任缓存的业务字段，直至该号的未完成调用耗尽。
 function remember_call(c: connection, direction: string, invokeID: int, service: string,
-                       choice: ConfirmedServiceRequest, pdu_seq: count) {
+                       choice: ConfirmedServiceRequest, pdu_seq: count, ts: time) {
+    local call: PendingCall = [$service=service, $choice=choice, $pdu_seq=pdu_seq, $ts=ts];
     if (!c?$mms_pending_calls)
         c$mms_pending_calls = table();
 
     if ([direction, invokeID] in c$mms_pending_calls) {
         local previous = c$mms_pending_calls[direction, invokeID];
         if (!previous?$overlapping_services) {
+            # 首次重叠时结清原请求，此后只通知新加入的请求。
+            notify_unresolved_file(c, direction, invokeID, previous);
             local services: table[string] of count = { [previous$service] = 1 } &default=0;
             previous$overlapping_services = services;
         }
+        notify_unresolved_file(c, direction, invokeID, call);
         ++previous$overlapping_services[service];
         ++previous$outstanding;
         return;
     }
 
-    c$mms_pending_calls[direction, invokeID] = [$service=service, $choice=choice, $pdu_seq=pdu_seq];
+    c$mms_pending_calls[direction, invokeID] = call;
 }
 
 # Capture the association before retiring the slot. Queued projections own
 # their request choice and do not consult the pending table.
 function complete_call(c: connection, direction: string, metadata: ServiceMetadata,
-                       invoke_only: bool): ConfirmedServiceRequest {
+                       invoke_only: bool, ts: time): ConfirmedServiceRequest {
     local choice: ConfirmedServiceRequest;
     local origin = direction == "orig_to_resp" ? "resp_to_orig" : "orig_to_resp";
     local invokeID = metadata$invoke_id;
@@ -79,6 +97,10 @@ function complete_call(c: connection, direction: string, metadata: ServiceMetada
             return choice;
         metadata$call_status = "matched";
         metadata$request_pdu_seq = call$pdu_seq;
+        if (needs_file_result(call$choice)) {
+            metadata$pdu_ts = ts;
+            metadata$request_ts = call$ts;
+        }
         if (call$service != "unknown")
             metadata$request_service = call$service;
         choice = call$choice;
@@ -198,9 +220,9 @@ function process_pdu(c: connection, direction: string, pdu: MMSpdu, pdu_seq: cou
     local invoke_only = pdu?$invoke_id_only_response && pdu$invoke_id_only_response;
     if (metadata$pdu_type == "confirmed_request")
         remember_call(c, direction, metadata$invoke_id, metadata$service,
-                      pdu$confirmed_RequestPDU$confirmedServiceRequest, pdu_seq);
+                      pdu$confirmed_RequestPDU$confirmedServiceRequest, pdu_seq, ts);
     else if (metadata$pdu_type == "confirmed_response" || metadata$pdu_type == "confirmed_error")
-        choice = complete_call(c, direction, metadata, invoke_only);
+        choice = complete_call(c, direction, metadata, invoke_only, ts);
 
     if (log_pdu || pdu?$var_attributes_response)
         publish_pdu(c, direction, pdu, pdu_seq, ts, metadata, choice);
@@ -211,8 +233,13 @@ function process_pdu(c: connection, direction: string, pdu: MMSpdu, pdu_seq: cou
 }
 
 event connection_state_remove(c: connection) {
-    if (c?$mms_pending_calls)
-        delete c$mms_pending_calls;
+    if (!c?$mms_pending_calls)
+        return;
+
+    for ([direction, invokeID], call in c$mms_pending_calls)
+        if (!call?$overlapping_services)
+            notify_unresolved_file(c, direction, invokeID, call);
+    delete c$mms_pending_calls;
 }
 
 # 将 Read_Request PDU 映射为一个或多个 VariableReadRequest / VariableListReadRequest 事件。
