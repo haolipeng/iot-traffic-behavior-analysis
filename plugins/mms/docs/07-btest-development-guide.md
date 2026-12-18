@@ -17,6 +17,7 @@ btest -c btest.cfg -d -t tests/mms-call-correlation.zeek
 | --- | --- |
 | ASN.1 解码和编码往返 | 固定 DER 输入和 [parser](../testing/tests/parser)。 |
 | 调用配对、字段投影和日志形态 | 合成 `mms_pdu`。参考 [mms-call-correlation.zeek](../testing/tests/mms-call-correlation.zeek) 和 [mms-pdu-json-read.zeek](../testing/tests/mms-pdu-json-read.zeek)。 |
+| [MMS 服务频率基线与告警](service-frequency.md) | 使用报告样本核对离线学习、阈值边界与重复抑制，见 [mms-service-frequency.btest](../testing/tests/mms-service-frequency.btest)。 |
 | 当前解析器在真实抓包上的输出 | 从原始 PCAP 启动引擎。参考 [read-two-floats.btest](../testing/replay-tests/read-two-floats.btest)。 |
 | 多样本的字段、分段及缺段断言 | 先从原始 PCAP 生成新归档，再用 [mms-varlist-attributes-replay.zeek](../testing/tests/mms-varlist-attributes-replay.zeek) 或相应服务的用例断言。 |
 

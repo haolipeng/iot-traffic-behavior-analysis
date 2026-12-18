@@ -6,6 +6,7 @@ anchors:
     - plugins/mms/plugin/scripts/events.zeek
     - plugins/mms/scripts/main.zeek
     - plugins/mms/scripts/pdu_log.zeek
+    - plugins/mms/scripts/service_anomaly.zeek
     - plugins/mms/scripts/parse_status.zeek
     - plugins/acse/scripts/main.zeek
 ---
@@ -13,7 +14,7 @@ anchors:
 
 | 入口 | 输出 |
 | --- | --- |
-| [TCP 连接与 MMS 事件](#mms) | 会话摘要、操作明细和可选 PDU JSON |
+| [TCP 连接与 MMS 事件](#mms) | 会话摘要、操作明细、可选 PDU JSON 和服务频率告警 |
 | [GOOSE 帧事件](#goose) | 正常或解码失败的帧记录 |
 | [Zeek 运行入口](#run) | 离线回放和在线采集共用协议脚本 |
 
@@ -27,6 +28,7 @@ Zeek 在 TCP/102 上接入 TPKT。MMS 插件收到并解码上层载荷后发出
 | --- | --- |
 | `mms.log` | 有 MMS 摘要状态的连接被移除时。 |
 | 名称、变量、变量列表、属性和文件明细 | 相应业务事件到达时，可能早于连接移除。 |
+| `notice.log` | 加载[服务频率基线](modules/behavior-evidence.md#mms-frequency)后，由 `mms::mms_pdu` 独立判断新服务或低频服务，无需开启逐报文日志。 |
 | `mms_pdu.log` | `mms::log_pdu=T` 时，`pdu_decoded` 追加 JSON 行，未配对的 PDU 也可记录。 |
 
 `mms::log_pdu` 默认关闭。解析异常可先在 `weird.log` 定位。启用解析状态脚本后，MMS 分析器异常如能关联到已有会话摘要，会更新摘要。其他识别出的异常写入 `mms_parse_status.log`。如果有 PRES 日志却找不到 MMS 摘要或明细，从[上层载荷交接](downstream.md)继续排查。

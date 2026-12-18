@@ -1,11 +1,11 @@
 ---
 name: industrial-traffic
-description: "定位工业流量观测的 MMS、GOOSE 解析与日志，查询基线事实、ACSE Notice 和行为分析设计边界。"
+description: "定位工业流量观测的 MMS、GOOSE 解析与日志，查询基线事实、MMS 与 ACSE Notice 和行为分析设计边界。"
 ---
 
 # 工业流量观测
 
-本域服务于工业镜像流量分析与插件维护。输入为 Zeek 接收的捕获帧或离线 PCAP，输出为当前采集视角下的协议日志、有限行为事实和 ACSE Notice。MMS 按连接与 PDU 记录，GOOSE 按二层帧记录。日志落盘是仓库可观测的完成点，索引、跨来源关联和告警研判由下游承担。开发者应区分未捕获、解码缺失、未配对、未执行基线比对与已确认未命中。
+本域服务于工业镜像流量分析与插件维护。输入为 Zeek 接收的捕获帧或离线 PCAP，输出为当前采集视角下的协议日志、有限行为事实以及 MMS 和 ACSE Notice。MMS 按连接与 PDU 记录，GOOSE 按二层帧记录。日志落盘是仓库可观测的完成点，索引、跨来源关联和告警研判由下游承担。开发者应区分未捕获、解码缺失、未配对、未执行基线比对与已确认未命中。
 
 ## 按任务选择模块
 
@@ -13,7 +13,7 @@ description: "定位工业流量观测的 MMS、GOOSE 解析与日志，查询�
 | --- | --- | --- |
 | 追踪 TCP/102 中一次调用的内容与结果 | [MMS 会话与操作观测](references/modules/mms-observation.md) | 依次核对 ISO 载荷分派、PDU 序号和请求配对，最后检查明细流。 |
 | 查看二层发布帧和 AllData | [GOOSE 帧解析与日志](references/modules/goose-observation.md) | 从 Ethernet/VLAN 注册、解析质量到单帧日志。 |
-| 判断发布源是否在人工集合中，或调查 ACSE 失败信号 | [基线事实与现有行为信号](references/modules/behavior-evidence.md) | 从三态字段或 ACSE 诊断入手，并识别需要进一步实现的规则。 |
+| 检查 MMS 低频服务、发布源基线或 ACSE 失败信号 | [基线事实与现有行为信号](references/modules/behavior-evidence.md) | 对照冻结的服务频率基线、GOOSE 三态字段或 ACSE 诊断。 |
 
 ## 专题入口
 

@@ -9,6 +9,8 @@ surfaces:
 - data
 aliases:
 - 基线三态
+- New_Service
+- Rare_Service
 - Password_Guessing
 - behavior_alert.log
 anchors:
@@ -25,6 +27,10 @@ anchors:
   - plugins/goose/scripts/baseline.zeek
   - plugins/acse/scripts/main.zeek
   - plugins/mms/scripts/helper.zeek
+  - plugins/mms/scripts/__load__.zeek
+  - plugins/mms/scripts/service_baseline.zeek
+  - plugins/mms/scripts/service_anomaly.zeek
+  - plugins/mms/testing/tests/mms-service-frequency.btest
   locations:
   - path: plugins/acse/plugin/src/Analyzer.cc
     symbol: Analyzer::DeliverPacket
@@ -49,6 +55,16 @@ flowchart LR
 ```
 
 对应 btest 是 `tests.test-GOOSE-baseline-fields`、`tests.test-GOOSE-baseline-empty` 和 `tests.test-GOOSE-baseline-hit`。现场回放只得到一列结果时，对照[两列的查询条件](../rule.md#goose-baseline)，核对解析质量和键格式。
+
+<a id="mms-frequency"></a>
+
+## 用冻结的基线核对 MMS 服务频率
+
+1. 在新目录中以单进程离线回放已审核的正常流量，设置 `mms::service_frequency_mode=learn`。退出时生成 `mms-service-baseline.zeek`。没有有效样本或目标路径已有文件时学习失败，检查样本或更换输出目录。
+2. 在检测进程中加载可信的基线脚本。脚本选择 `detect` 并设置各方向的服务计数。检测只读这些计数，关闭逐报文日志也可使用。默认模式 `off` 不学习也不告警。
+3. 通过 `notice.log` 的 `uid` 回查连接，按 `src` 和 `dst` 还原实际报文方向。`msg` 说明服务与方向，`sub` 给出基线计数、总数、占比和阈值。参见[判定规则](../rule.md#mms-frequency)。
+
+例如，1,000 条有效业务报文中若有 5 条查询请求和 5 条查询响应，两个方向各占 0.5%。回放同类请求和响应各一次，应看到两条低频告警。若两个方向各有 6 条，则均不告警。判定是否越权还需核对授权和操作记录。
 
 ## MMS 操作标记与 ACSE Notice
 

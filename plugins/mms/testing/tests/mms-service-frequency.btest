@@ -1,0 +1,76 @@
+# @TEST-DOC: Learning ignores unnamed PDUs. Detection uses fixed, direction-specific counts, even with log_pdu off.
+# @TEST-EXEC: python3 check.py
+
+# @TEST-START-FILE duplicate.zeek
+global duplicated = F;
+event mms::mms_pdu(c: connection, is_orig: bool, pdu: mms::MMSpdu) {
+    if (!duplicated && pdu?$unconfirmed_PDU) {
+        duplicated = T;
+        event mms::mms_pdu(c, is_orig, pdu);
+    }
+}
+# @TEST-END-FILE
+
+# @TEST-START-FILE check.py
+import json
+import os
+from pathlib import Path
+import subprocess
+
+report = "report-bit-string-padding.pcap"
+learn = "mms::service_frequency_mode=learn"
+
+
+def replay(folder, *opts, trace=report, error=None):
+    folder = Path(folder)
+    folder.mkdir(exist_ok=True)
+    result = subprocess.run(
+        ["run-mms-zeek", "zeek", "-C", "-r", Path(os.environ["TRACES"]) / trace,
+         "local", os.environ["PACKAGE"], "LogAscii::use_json=T", *opts],
+        cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if error:
+        assert result.returncode and error in result.stdout, result.stdout
+        return
+    assert result.returncode == 0, result.stdout
+    assert not (folder / "mms_pdu.log").exists()
+    path = folder / "notice.log"
+    return [json.loads(s) for s in path.read_text().splitlines()] if path.exists() else []
+
+
+assert not replay("off")
+assert not replay("learn", learn)
+saved = Path("learn/mms-service-baseline.zeek").resolve()
+original = saved.read_text()
+assert '["resp_to_orig", "information_report"] = 1,' in original
+assert original.count("] = ") == 1
+assert not replay("known", saved)
+replay("learn", learn, error="new baseline output path")
+assert saved.read_text() == original
+replay("empty", learn, trace="read-journal-session.pcap", error="No named MMS services")
+assert not Path("empty/mms-service-baseline.zeek").exists()
+replay("missing", "mms::service_frequency_mode=detect", error="nonempty service baseline")
+replay("invalid", saved, "mms::service_frequency_threshold=1.5", error="Invalid MMS")
+
+duplicate = Path("duplicate.zeek").resolve()
+for hits, kind in [(0, "New_Service"), (4, "Rare_Service"), (5, "Rare_Service"), (6, None)]:
+    baseline = Path(f"baseline-{hits}.zeek").resolve()
+    entries = f'    ["orig_to_resp", "information_report"] = {1000-hits},\n'
+    if hits:
+        entries += f'    ["resp_to_orig", "information_report"] = {hits},\n'
+    baseline.write_text('redef mms::service_frequency_mode = "detect";\n'
+                        'redef mms::service_baseline = {\n' + entries + '};\n')
+    notices = replay(str(hits), baseline, duplicate)
+    if kind is None:
+        assert not notices, notices
+        continue
+    assert len(notices) == 1, notices
+    note = notices[0]
+    assert note["note"] == "mms::" + kind
+    assert "information_report (resp_to_orig)" in note["msg"]
+    assert (note["src"], note["dst"]) == (note["id.resp_h"], note["id.orig_h"])
+    assert note["sub"] == f"baseline={hits}/1000 probability={hits/1000:g} threshold=0.005"
+    assert note["suppress_for"] == 30
+    if hits == 5:
+        both = replay("repeat", baseline, duplicate, "mms::service_frequency_suppress_for=0secs")
+        assert len(both) == 2 and both[0]["sub"] == both[1]["sub"]
+# @TEST-END-FILE

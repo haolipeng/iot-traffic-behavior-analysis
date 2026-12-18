@@ -18,7 +18,7 @@ Zeek 从镜像流量或离线 PCAP 生成 MMS 会话与操作日志、GOOSE 帧�
 | --- | --- |
 | 一次 MMS 请求、响应或错误如何对应 | [回放 ReadJournal](domain/industrial-traffic/references/modules/mms-observation.md#journal) |
 | GOOSE 帧为何截断、缺字段或出现摘要变化 | [GOOSE 帧解析与日志](domain/industrial-traffic/references/modules/goose-observation.md) |
-| 发布源是否命中人工基线，怎样调查 ACSE 认证失败 | [基线事实与现有行为信号](domain/industrial-traffic/references/modules/behavior-evidence.md) |
+| 如何核对 MMS 低频服务、GOOSE 发布源或 ACSE 认证失败 | [基线事实与现有行为信号](domain/industrial-traffic/references/modules/behavior-evidence.md) |
 | 历史通信对、窗口统计和统一告警做到哪一步 | [首期行为分析的实现范围](domain/industrial-traffic/references/rule.md#design) |
 | 怎样启动、回放或排查日志缺失 | [构建、装配与本地验证](domain/industrial-traffic/references/infrastructure.md) |
 
@@ -40,4 +40,4 @@ flowchart LR
 
 ## 核对范围
 
-知识依据 `master` 的 `3be5225f`。仓库样本抽测覆盖 MMS 三项（包括 ReadJournal），以及 GOOSE 四项（正常、截断和两种基线状态）。ACSE 阈值行为有源码依据，现场样本、完整镜像重建和外部系统联调缺本轮运行证据。
+MMS 服务频率检测已用离线样本核对首次出现、低频和阈值边界。原有观测说明依据 `master` 的 `3be5225f`。仓库样本抽测覆盖 MMS 三项（包括 ReadJournal），以及 GOOSE 四项（正常、截断和两种基线状态）。ACSE 阈值行为有源码依据，现场样本、完整镜像重建和外部系统联调缺本轮运行证据。
