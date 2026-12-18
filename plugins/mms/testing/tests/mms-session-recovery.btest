@@ -1,0 +1,31 @@
+# @TEST-DOC: A malformed TSDU must not stop either direction or invent a response.
+# @TEST-EXEC: run-mms-zeek zeek -r "$TRACES/session-recovery.pcap" local "$PACKAGE" gaps.zeek mms::log_pdu=T LogAscii::use_json=F >gaps
+# @TEST-EXEC: grep -x 'resp 16' gaps
+# @TEST-EXEC: python3 check.py
+# @TEST-EXEC: zeek-cut name <weird.log | grep -x sess_parse_error
+
+# @TEST-START-FILE gaps.zeek
+event content_gap(c: connection, is_orig: bool, seq: count, length: count) {
+    print fmt("%s %d", is_orig ? "orig" : "resp", length);
+}
+# @TEST-END-FILE
+
+# @TEST-START-FILE check.py
+import json
+
+with open("mms_pdu.log") as log:
+    events = [json.loads(line) for line in log]
+assert len({e["uid"] for e in events}) == 1
+assert all(e["service"] == "file_directory" for e in events)
+actual = [(e["invoke_id"], e["pdu_type"], e.get("call_status")) for e in events]
+assert actual == [
+    (1, "confirmed_request", None),
+    (1, "confirmed_response", "matched"),
+    (2, "confirmed_request", None),
+    (3, "confirmed_request", None),
+    (3, "confirmed_response", "matched"),
+    (4, "confirmed_request", None),
+    (5, "confirmed_request", None),
+    (5, "confirmed_response", "matched"),
+], actual
+# @TEST-END-FILE

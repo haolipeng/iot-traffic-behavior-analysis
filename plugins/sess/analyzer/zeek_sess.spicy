@@ -6,7 +6,19 @@ import spicy;
 
 public function is_pres_available(): bool &cxxname="is_pres_available";
 
-on sess::Spdus::%init {
+# COTP supplies one complete TSDU per block. On a parse error consume
+# only this block and start fresh at the next transport boundary.
+public type Tsdu = unit {
+    : sess::Spdus &try;
+    : bytes &eod;
+};
+
+on sess::Spdus::%error {
+    zeek::weird("sess_parse_error");
+    self.backtrack();
+}
+
+on Tsdu::%init {
     if(is_pres_available())
         zeek::protocol_begin("PRES");
 }
@@ -24,7 +36,7 @@ on sess::Spdu::%done {
     }
 }
 
-on sess::Spdus::%done {
+on Tsdu::%done {
     if(is_pres_available())
         zeek::protocol_end();
 }

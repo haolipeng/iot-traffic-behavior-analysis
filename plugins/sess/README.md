@@ -38,6 +38,12 @@ A Give Tokens PDU followed by a Data Transfer PDU contributes two events
 to the packet count. An empty Give Tokens PDU contributes no payload
 bytes. Only nonempty payloads are forwarded to PRES when it is available.
 
+COTP passes each transport service data unit (TSDU) to SESS as a separate
+block. If SESS cannot parse a block, it reports `sess_parse_error`, skips
+the remainder of that block, and continues with the next TSDU. Earlier
+events remain valid. Neither a missing transport segment nor a parse error
+supplies a response for an outstanding request.
+
 ## License
 
 The software was developed on behalf of the BSI (Federal Office for Information Security)

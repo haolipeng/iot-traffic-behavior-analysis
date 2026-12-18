@@ -9,6 +9,10 @@ aliases: [MMS, ReadJournal, mms_pdu.log]
 anchors:
   paths:
     - plugins/tpkt/scripts/main.zeek
+    - plugins/sess/analyzer/sess.evt
+    - plugins/sess/analyzer/zeek_sess.spicy
+    - plugins/mms/testing/tests/mms-session-recovery.btest
+    - plugins/mms/testing/Traces/session-recovery.pcap
     - plugins/mms/plugin/scripts/events.zeek
     - plugins/mms/plugin/scripts/pairing.zeek
     - plugins/mms/scripts/pdu_log.zeek
@@ -82,6 +86,12 @@ sequenceDiagram
 双端测试 `tests.mms-read-journal-json-replay` 使用另一份 TCP/1102 样本。调用 85 返回四条记录，调用 86 从第二条之后续读，返回的两条记录应与前页末两条同序。调用 87 的 `confirmed_error` 没有服务名，需单独核对 EVE 的 `flow_id`、两端地址和端口，以及 Zeek 的请求关联。EVE 的 `direction` 按连接方向解释，`request` 对应 `orig_to_resp`，`response` 对应 `resp_to_orig`。服务角色由 PDU 类型判断。
 
 若只捕获到响应，可能看到 `unmatched`。同方向在回应前复用相同调用号时，可能看到 `ambiguous`。这两种状态都缺可靠请求上下文，不能从相似时间或相同调用号硬补对象路径。若连 PDU 都未解码，先查看 `weird.log` 和启用的解析状态输出，再核对插件加载和 ISO 栈日志。恢复取证依赖包含请求与响应的原始捕获，或从足够早的样本位置重新回放。
+
+## 会话层异常后的下一次请求
+
+COTP 把一条传输服务数据单元（TSDU）交给 SESS。会话层解码失败时，Zeek 报告 `sess_parse_error`，跳过当前单元的剩余内容，从下一条独立的 TSDU 继续处理。已产生的事件保留。仅凭解码异常或 TCP 缺口无法把未配对请求记为成功。
+
+在 `tests.mms-session-recovery` 中，调用 2 的会话层长度字段不完整，调用 4 的响应缺失首段。后者可观察到 16 字节的 TCP 缺口。两次都只保留请求，随后调用 3、5 的响应在同一连接正常配对。
 
 ## 确认响应只有调用号时
 
